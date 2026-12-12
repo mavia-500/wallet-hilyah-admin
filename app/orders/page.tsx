@@ -63,7 +63,9 @@ interface Order {
   confirmationStatus?: "pending" | "confirmed" | "cancelled";
   confirmationUpdatedAt?: string | null;
   tcsConsignmentNo?: string;
+  tcsBookedAt?: string | null;
   runCourierConsignmentNo?: string;
+  runCourierBookedAt?: string | null;
   runCourierInvoiceLink?: string;
   createdAt?: string;
 }
@@ -1060,6 +1062,11 @@ export default function OrdersPage() {
                     <p className="text-xs text-[var(--muted)]">
                       {formatDate(order.createdAt)}
                     </p>
+                    {order.runCourierBookedAt || order.tcsBookedAt ? (
+                      <p className="text-xs text-[var(--muted)]">
+                        Courier {formatDate(order.runCourierBookedAt || order.tcsBookedAt || undefined)}
+                      </p>
+                    ) : null}
                     <p className="mt-1 text-xs text-[var(--muted)]">
                       {order.items?.length || 0} item
                       {(order.items?.length || 0) === 1 ? "" : "s"}
