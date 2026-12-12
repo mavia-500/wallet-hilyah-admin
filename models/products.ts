@@ -1,4 +1,4 @@
-import { models, Schema, Document, model } from "mongoose";
+import { models, Schema, Document, model, type Model } from "mongoose";
 
 export interface Iproduct extends Document {
   name: string;
@@ -39,7 +39,8 @@ const productsSchema = new Schema({
   },
 });
 
-const Products =
-  models.products || model<Iproduct>("products", productsSchema);
+const Products: Model<Iproduct> =
+  (models.products as Model<Iproduct> | undefined) ||
+  model<Iproduct>("products", productsSchema);
 
 export default Products;

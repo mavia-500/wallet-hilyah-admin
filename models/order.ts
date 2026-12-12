@@ -1,4 +1,4 @@
-import { model, models, Document, Schema } from "mongoose";
+import { model, models, Document, Schema, type Model } from "mongoose";
 
 interface OrderItem {
   id?: number | string;
@@ -105,7 +105,8 @@ if (models.orders) {
   }
 }
 
-const Orders =
-  models.orders || model<OrderDocument>("orders", orderSchema);
+const Orders: Model<OrderDocument> =
+  (models.orders as Model<OrderDocument> | undefined) ||
+  model<OrderDocument>("orders", orderSchema);
 
 export default Orders;

@@ -259,7 +259,15 @@ export function parsePastedOrder(raw: string): {
         draft.email = labeled.value;
         continue;
       }
-      draft[labeled.field] = labeled.value;
+      if (
+        labeled.field === "fullName" ||
+        labeled.field === "address" ||
+        labeled.field === "province" ||
+        labeled.field === "city" ||
+        labeled.field === "notes"
+      ) {
+        draft[labeled.field] = labeled.value;
+      }
       continue;
     }
 

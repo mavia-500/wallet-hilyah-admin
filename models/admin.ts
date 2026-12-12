@@ -1,4 +1,4 @@
-import { model, models, Schema, Document } from "mongoose";
+import { model, models, Schema, Document, type Model } from "mongoose";
 
 export interface IAdmin extends Document {
   name: string;
@@ -21,6 +21,8 @@ const AdminSchema = new Schema(
   { timestamps: true },
 );
 
-const Admin = models.Admin || model<IAdmin>("Admin", AdminSchema);
+const Admin: Model<IAdmin> =
+  (models.Admin as Model<IAdmin> | undefined) ||
+  model<IAdmin>("Admin", AdminSchema);
 
 export default Admin;
