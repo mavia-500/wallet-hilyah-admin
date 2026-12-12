@@ -34,7 +34,7 @@ interface OrderDraft {
 }
 
 const fieldClass =
-  "w-full rounded-lg border border-[var(--line)] bg-white px-2 py-2 text-sm";
+  "w-full rounded-lg border border-[var(--line)] bg-[var(--surface)] px-2 py-2 text-sm";
 
 function emptyDraft(): OrderDraft {
   return {
@@ -276,25 +276,25 @@ export default function NewOrderPage() {
       <div className="mx-auto mb-6 flex max-w-5xl flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-lg font-semibold">Hilyah Admin</h1>
-          <p className="text-sm text-gray-500">{adminEmail}</p>
+          <p className="text-sm text-[var(--muted)]">{adminEmail}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Link
             href="/dashboard"
-            className="rounded-lg border border-[var(--line)] bg-white px-3 py-1.5 text-sm hover:bg-gray-50"
+            className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-sm hover:bg-[var(--surface-hover)]"
           >
             Products
           </Link>
           <Link
             href="/orders"
-            className="rounded-lg border border-[var(--accent)] bg-blue-50 px-3 py-1.5 text-sm text-[var(--accent)]"
+            className="rounded-lg border border-[var(--accent)] bg-[var(--accent-soft)] px-3 py-1.5 text-sm text-[var(--accent)]"
           >
             Orders
           </Link>
           <button
             type="button"
             onClick={handleLogout}
-            className="rounded-lg border border-[var(--line)] bg-white px-3 py-1.5 text-sm hover:bg-gray-50"
+            className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-sm hover:bg-[var(--surface-hover)]"
           >
             Log out
           </button>
@@ -311,14 +311,14 @@ export default function NewOrderPage() {
               ← Back to orders
             </Link>
             <h2 className="mt-2 text-xl font-bold">Create order</h2>
-            <p className="text-sm text-gray-500">
+            <p className="text-sm text-[var(--muted)]">
               Add a phone or walk-in order manually
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Link
               href="/orders"
-              className="rounded-lg border border-[var(--line)] bg-white px-4 py-2 text-sm font-medium hover:bg-gray-50"
+              className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-4 py-2 text-sm font-medium hover:bg-[var(--surface-hover)]"
             >
               Cancel
             </Link>
@@ -326,7 +326,7 @@ export default function NewOrderPage() {
               type="button"
               onClick={createOrder}
               disabled={saving}
-              className="rounded-lg bg-[var(--accent)] px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-700 disabled:opacity-60"
+              className="rounded-lg bg-[var(--accent)] px-4 py-2 text-sm font-medium text-white transition hover:bg-[var(--accent-hover)] disabled:opacity-60"
             >
               {saving ? "Creating..." : "Create order"}
             </button>
@@ -334,16 +334,16 @@ export default function NewOrderPage() {
         </div>
 
         {error ? (
-          <p className="rounded-md border border-red-300 bg-red-50 px-4 py-2 text-sm text-red-700">
+          <p className="rounded-md border border-[var(--danger)] bg-[var(--danger-soft)] px-4 py-2 text-sm text-[var(--danger)]">
             {error}
           </p>
         ) : null}
 
-        <section className="rounded-xl border border-[var(--line)] bg-white p-5 shadow-sm">
-          <h3 className="text-sm font-semibold uppercase tracking-wide text-gray-500">
+        <section className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 shadow-sm">
+          <h3 className="text-sm font-semibold uppercase tracking-wide text-[var(--muted)]">
             Paste order details
           </h3>
-          <p className="mt-1 text-sm text-gray-500">
+          <p className="mt-1 text-sm text-[var(--muted)]">
             Paste WhatsApp / phone order text, then click Fill form. Review the
             fields below before creating.
           </p>
@@ -357,7 +357,7 @@ export default function NewOrderPage() {
             <button
               type="button"
               onClick={fillFromPaste}
-              className="rounded-lg border border-[var(--accent)] bg-blue-50 px-4 py-2 text-sm font-medium text-[var(--accent)] hover:bg-blue-100"
+              className="rounded-lg border border-[var(--accent)] bg-[var(--accent-soft)] px-4 py-2 text-sm font-medium text-[var(--accent)] hover:bg-[var(--accent-soft)]"
             >
               Fill form from paste
             </button>
@@ -368,18 +368,18 @@ export default function NewOrderPage() {
                 setParseNotice("");
                 setParseWarnings([]);
               }}
-              className="rounded-lg border border-[var(--line)] bg-white px-4 py-2 text-sm hover:bg-gray-50"
+              className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-4 py-2 text-sm hover:bg-[var(--surface-hover)]"
             >
               Clear paste
             </button>
           </div>
           {parseNotice ? (
-            <p className="mt-3 rounded-md border border-green-300 bg-green-50 px-3 py-2 text-sm text-green-800">
+            <p className="mt-3 rounded-md border border-[var(--success)] bg-[var(--success-soft)] px-3 py-2 text-sm text-[var(--success)]">
               {parseNotice}
             </p>
           ) : null}
           {parseWarnings.length ? (
-            <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-amber-800">
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-[var(--warn)]">
               {parseWarnings.map((warning) => (
                 <li key={warning}>{warning}</li>
               ))}
@@ -388,12 +388,12 @@ export default function NewOrderPage() {
         </section>
 
         <div className="grid gap-4 md:grid-cols-2">
-          <section className="space-y-3 rounded-xl border border-[var(--line)] bg-white p-5 shadow-sm">
-            <h3 className="text-sm font-semibold uppercase tracking-wide text-gray-500">
+          <section className="space-y-3 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 shadow-sm">
+            <h3 className="text-sm font-semibold uppercase tracking-wide text-[var(--muted)]">
               Customer
             </h3>
             <label className="block text-sm">
-              <span className="mb-1 block text-gray-500">Name</span>
+              <span className="mb-1 block text-[var(--muted)]">Name</span>
               <input
                 className={fieldClass}
                 value={draft.fullName}
@@ -402,7 +402,7 @@ export default function NewOrderPage() {
               />
             </label>
             <label className="block text-sm">
-              <span className="mb-1 block text-gray-500">Phone</span>
+              <span className="mb-1 block text-[var(--muted)]">Phone</span>
               <input
                 className={fieldClass}
                 value={draft.phone}
@@ -411,7 +411,7 @@ export default function NewOrderPage() {
               />
             </label>
             <label className="block text-sm">
-              <span className="mb-1 block text-gray-500">Email</span>
+              <span className="mb-1 block text-[var(--muted)]">Email</span>
               <input
                 type="email"
                 className={fieldClass}
@@ -421,12 +421,12 @@ export default function NewOrderPage() {
             </label>
           </section>
 
-          <section className="space-y-3 rounded-xl border border-[var(--line)] bg-white p-5 shadow-sm">
-            <h3 className="text-sm font-semibold uppercase tracking-wide text-gray-500">
+          <section className="space-y-3 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 shadow-sm">
+            <h3 className="text-sm font-semibold uppercase tracking-wide text-[var(--muted)]">
               Delivery
             </h3>
             <label className="block text-sm">
-              <span className="mb-1 block text-gray-500">Address</span>
+              <span className="mb-1 block text-[var(--muted)]">Address</span>
               <textarea
                 className={`${fieldClass} min-h-20`}
                 value={draft.address}
@@ -435,7 +435,7 @@ export default function NewOrderPage() {
               />
             </label>
             <label className="block text-sm">
-              <span className="mb-1 block text-gray-500">City</span>
+              <span className="mb-1 block text-[var(--muted)]">City</span>
               <input
                 className={fieldClass}
                 value={draft.city}
@@ -443,7 +443,7 @@ export default function NewOrderPage() {
               />
             </label>
             <label className="block text-sm">
-              <span className="mb-1 block text-gray-500">Province</span>
+              <span className="mb-1 block text-[var(--muted)]">Province</span>
               <input
                 className={fieldClass}
                 value={draft.province}
@@ -453,7 +453,7 @@ export default function NewOrderPage() {
               />
             </label>
             <label className="block text-sm">
-              <span className="mb-1 block text-gray-500">Notes</span>
+              <span className="mb-1 block text-[var(--muted)]">Notes</span>
               <textarea
                 className={`${fieldClass} min-h-16`}
                 value={draft.notes}
@@ -463,15 +463,15 @@ export default function NewOrderPage() {
           </section>
         </div>
 
-        <section className="rounded-xl border border-[var(--line)] bg-white p-5 shadow-sm">
+        <section className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 shadow-sm">
           <div className="mb-3 flex items-center justify-between gap-3">
-            <h3 className="text-sm font-semibold uppercase tracking-wide text-gray-500">
+            <h3 className="text-sm font-semibold uppercase tracking-wide text-[var(--muted)]">
               Items
             </h3>
             <button
               type="button"
               onClick={addItem}
-              className="rounded-md border border-[var(--line)] bg-white px-3 py-1 text-sm hover:bg-gray-50"
+              className="rounded-md border border-[var(--line)] bg-[var(--surface)] px-3 py-1 text-sm hover:bg-[var(--surface-hover)]"
             >
               Add item
             </button>
@@ -483,7 +483,7 @@ export default function NewOrderPage() {
                 className="grid gap-2 rounded-lg border border-[var(--line)] p-3 md:grid-cols-[1.4fr_1fr_90px_120px_auto]"
               >
                 <label className="block text-sm">
-                  <span className="mb-1 block text-gray-500">Product</span>
+                  <span className="mb-1 block text-[var(--muted)]">Product</span>
                   <input
                     className={fieldClass}
                     value={item.title}
@@ -493,7 +493,7 @@ export default function NewOrderPage() {
                   />
                 </label>
                 <label className="block text-sm">
-                  <span className="mb-1 block text-gray-500">Color</span>
+                  <span className="mb-1 block text-[var(--muted)]">Color</span>
                   <input
                     className={fieldClass}
                     value={item.color}
@@ -503,7 +503,7 @@ export default function NewOrderPage() {
                   />
                 </label>
                 <label className="block text-sm">
-                  <span className="mb-1 block text-gray-500">Qty</span>
+                  <span className="mb-1 block text-[var(--muted)]">Qty</span>
                   <input
                     type="number"
                     min={1}
@@ -516,7 +516,7 @@ export default function NewOrderPage() {
                   />
                 </label>
                 <label className="block text-sm">
-                  <span className="mb-1 block text-gray-500">Unit price</span>
+                  <span className="mb-1 block text-[var(--muted)]">Unit price</span>
                   <input
                     type="number"
                     min={0}
@@ -533,12 +533,12 @@ export default function NewOrderPage() {
                     type="button"
                     onClick={() => removeItem(index)}
                     disabled={draft.items.length <= 1}
-                    className="h-10 rounded-lg border border-red-300 px-3 text-sm text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"
+                    className="h-10 rounded-lg border border-[var(--danger)] px-3 text-sm text-[var(--danger)] hover:bg-[var(--danger-soft)] disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     Remove
                   </button>
                 </div>
-                <p className="text-sm text-gray-500 md:col-span-5">
+                <p className="text-sm text-[var(--muted)] md:col-span-5">
                   Line total {formatMoney(totals.lines[index] || 0)}
                 </p>
               </div>
@@ -546,7 +546,7 @@ export default function NewOrderPage() {
           </div>
 
           <label className="mt-4 block max-w-xs text-sm">
-            <span className="mb-1 block text-gray-500">Delivery</span>
+            <span className="mb-1 block text-[var(--muted)]">Delivery</span>
             <input
               type="number"
               min={0}
@@ -559,11 +559,11 @@ export default function NewOrderPage() {
 
           <div className="mt-4 space-y-1 border-t border-[var(--line)] pt-4 text-sm">
             <div className="flex justify-between gap-4">
-              <span className="text-gray-500">Subtotal</span>
+              <span className="text-[var(--muted)]">Subtotal</span>
               <span>{formatMoney(totals.subtotal)}</span>
             </div>
             <div className="flex justify-between gap-4">
-              <span className="text-gray-500">Delivery</span>
+              <span className="text-[var(--muted)]">Delivery</span>
               <span>{formatMoney(totals.delivery)}</span>
             </div>
             <div className="flex justify-between gap-4 text-base font-semibold">

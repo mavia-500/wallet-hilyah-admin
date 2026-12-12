@@ -1,5 +1,6 @@
 import dbConnect from "@/config/db";
 import { createTcsBooking } from "@/lib/tcs";
+import { trackingWhatsAppQueueFields } from "@/lib/whatsappBot";
 import Orders from "@/models/order";
 import { NextResponse } from "next/server";
 
@@ -108,6 +109,7 @@ export async function POST(_req: Request, context: RouteContext) {
           tcsBookedAt: new Date(),
           tcsStatus: "booked",
           tcsMessage: result.message,
+          ...trackingWhatsAppQueueFields(),
         },
       },
       { new: true },

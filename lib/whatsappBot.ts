@@ -43,10 +43,7 @@ export function buildWhatsAppOrderMessage(input: OrderConfirmationInput) {
   ].join("\n");
 }
 
-export async function sendWhatsAppOrderConfirmation(
-  input: OrderConfirmationInput,
-) {
-  const message = buildWhatsAppOrderMessage(input);
+async function sendWhatsAppText(phoneRaw: string, message: string) {
   const baseUrl = process.env.WHATSAPP_BOT_URL?.trim().replace(/\/$/, "");
   const secret = process.env.WHATSAPP_BOT_SECRET?.trim();
 
@@ -54,7 +51,7 @@ export async function sendWhatsAppOrderConfirmation(
     return { sent: false, reason: "env_missing" as const, message };
   }
 
-  const phone = normalizeWhatsAppPhone(input.phone);
+  const phone = normalizeWhatsAppPhone(phoneRaw);
   if (!phone || phone.length < 11) {
     return { sent: false, reason: "invalid_phone" as const, message };
   }
@@ -105,6 +102,53 @@ export async function sendWhatsAppOrderConfirmation(
   } finally {
     clearTimeout(timer);
   }
+}
+
+export async function sendWhatsAppOrderConfirmation(
+  input: OrderConfirmationInput,
+) {
+  return sendWhatsAppText(input.phone, buildWhatsAppOrderMessage(input));
+}
+
+export type TrackingWhatsAppInput = {
+  phone: string;
+  fullName: string;
+  orderId: string;
+  courier: string;
+  trackingNo: string;
+};
+
+export function buildWhatsAppTrackingMessage(input: TrackingWhatsAppInput) {
+  const courier = input.courier.trim() || "courier";
+  const trackingNo = input.trackingNo.trim() || "—";
+
+  return [
+    `Assalam-o-Alaikum! 👋`,
+    ``,
+    `Hilyah se shopping karne ka shukriya.`,
+    ``,
+    `Aap ka order dispatch ho gaya hai.`,
+    ``,
+    `Courier: *${courier}*`,
+    `Tracking number: *${trackingNo}*`,
+    ``,
+    `Is tracking number se aap apna parcel track kar sakte hain.`,
+  ].join("\n");
+}
+
+export async function sendWhatsAppTracking(input: TrackingWhatsAppInput) {
+  return sendWhatsAppText(input.phone, buildWhatsAppTrackingMessage(input));
+}
+
+/** Fields set when a courier CN is created so tracking WhatsApp can send later. */
+export function trackingWhatsAppQueueFields() {
+  return {
+    trackingWhatsAppSent: false,
+    trackingWhatsAppReason: "not_attempted",
+    trackingWhatsAppMessage: "",
+    trackingWhatsAppSentAt: null as Date | null,
+    trackingWhatsAppAttempts: 0,
+  };
 }
 
 /** Delay between auto sends (ms). Default ~75s to reduce ban risk. */

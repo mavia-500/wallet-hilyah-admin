@@ -1,10 +1,24 @@
 @import "tailwindcss";
 
 :root {
-  --bg: #f3f4f6;
-  --ink: #111827;
-  --line: #e5e7eb;
-  --accent: #2563eb;
+  color-scheme: dark;
+  --bg: #12141a;
+  --surface: #1a1d26;
+  --surface-2: #222632;
+  --surface-hover: #2a303c;
+  --ink: #e8eaef;
+  --ink-soft: #c7ccd6;
+  --muted: #9aa3b2;
+  --line: #2f3644;
+  --accent: #6ea8fe;
+  --accent-soft: #1b2a44;
+  --accent-hover: #8bbcff;
+  --success: #6fcf97;
+  --success-soft: #163024;
+  --warn: #e6b35c;
+  --warn-soft: #3a2c14;
+  --danger: #f07178;
+  --danger-soft: #3a1c20;
 }
 
 body {
@@ -12,4 +26,32 @@ body {
   color: var(--ink);
   min-height: 100vh;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+}
+
+input,
+textarea,
+select,
+button {
+  color: inherit;
+}
+
+input:not([type="checkbox"]):not([type="radio"]),
+textarea,
+select {
+  background-color: var(--surface-2);
+  border-color: var(--line);
+}
+
+input[type="date"],
+input[type="search"] {
+  color-scheme: dark;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: color-mix(in srgb, var(--muted) 85%, transparent);
+}
+
+a {
+  color: inherit;
 }

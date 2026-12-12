@@ -149,25 +149,25 @@ export default function AdminDashboard() {
       <div className="mx-auto mb-6 flex max-w-md flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-lg font-semibold">Hilyah Admin</h1>
-          <p className="text-sm text-gray-500">{adminEmail}</p>
+          <p className="text-sm text-[var(--muted)]">{adminEmail}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Link
             href="/dashboard"
-            className="rounded-lg border border-[var(--accent)] bg-blue-50 px-3 py-1.5 text-sm text-[var(--accent)]"
+            className="rounded-lg border border-[var(--accent)] bg-[var(--accent-soft)] px-3 py-1.5 text-sm text-[var(--accent)]"
           >
             Products
           </Link>
           <Link
             href="/orders"
-            className="rounded-lg border border-[var(--line)] bg-white px-3 py-1.5 text-sm hover:bg-gray-50"
+            className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-sm hover:bg-[var(--surface-hover)]"
           >
             Orders
           </Link>
           <button
             type="button"
             onClick={handleLogout}
-            className="rounded-lg border border-[var(--line)] bg-white px-3 py-1.5 text-sm hover:bg-gray-50"
+            className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-sm hover:bg-[var(--surface-hover)]"
           >
             Log out
           </button>
@@ -176,7 +176,7 @@ export default function AdminDashboard() {
 
       <form
         onSubmit={handleSubmit}
-        className="mx-auto w-full max-w-md space-y-4 rounded-xl border border-[var(--line)] bg-white p-6 shadow-sm"
+        className="mx-auto w-full max-w-md space-y-4 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-6 shadow-sm"
       >
         <h2 className="text-center text-xl font-bold">Upload Product</h2>
 
@@ -255,13 +255,13 @@ export default function AdminDashboard() {
         <button
           type="submit"
           disabled={submitting}
-          className="w-full rounded-lg bg-[var(--accent)] py-2 text-white hover:bg-blue-700 disabled:opacity-60"
+          className="w-full rounded-lg bg-[var(--accent)] py-2 text-white hover:bg-[var(--accent-hover)] disabled:opacity-60"
         >
           {submitting ? "Saving..." : "Submit"}
         </button>
 
         {message ? (
-          <p className="rounded-md border border-green-300 bg-green-100 px-4 py-2 text-sm font-medium text-green-700">
+          <p className="rounded-md border border-[var(--success)] bg-[var(--success-soft)] px-4 py-2 text-sm font-medium text-[var(--success)]">
             {message.message}
           </p>
         ) : null}

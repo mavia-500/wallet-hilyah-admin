@@ -52,6 +52,16 @@ export async function POST(_req: Request, context: RouteContext) {
           whatsappReason: wa.reason,
           whatsappMessage: wa.message || "",
           whatsappSentAt: wa.sent ? new Date() : order.whatsappSentAt || null,
+          // Resend starts a new "await first reply" window.
+          ...(wa.sent
+            ? {
+                whatsappReply: "",
+                whatsappRepliedAt: null,
+                confirmationStatus: "pending",
+                confirmationUpdatedAt: new Date(),
+                whatsappConfirmation: "pending",
+              }
+            : {}),
         },
         $inc: { whatsappAttempts: 1 },
       },

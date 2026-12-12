@@ -1,6 +1,5 @@
 import dbConnect from "@/config/db";
-import { createRunCourierBooking } from "@/lib/runCourier";
-import Orders from "@/models/order";
+import { bookRunCourierOrder } from "@/lib/bookRunCourierOrder";
 import { NextResponse } from "next/server";
 
 export const runtime = "nodejs";
@@ -10,14 +9,7 @@ type RouteContext = {
   params: Promise<{ orderId: string }>;
 };
 
-type OrderItem = {
-  title?: string;
-  qty?: number;
-  unit?: number;
-  lineTotal?: number;
-};
-
-export async function POST(_req: Request, context: RouteContext) {
+export async function POST(req: Request, context: RouteContext) {
   try {
     const { orderId } = await context.params;
     if (!orderId) {
@@ -27,102 +19,44 @@ export async function POST(_req: Request, context: RouteContext) {
       );
     }
 
-    await dbConnect();
-
-    const staleBefore = new Date(Date.now() - 2 * 60 * 1000);
-    const locked = await Orders.findOneAndUpdate(
-      {
-        orderId,
-        $and: [
-          {
-            $or: [
-              { runCourierConsignmentNo: { $in: [null, ""] } },
-              { runCourierConsignmentNo: { $exists: false } },
-            ],
-          },
-          {
-            $or: [
-              { runCourierStatus: { $ne: "booking" } },
-              { updatedAt: { $lt: staleBefore } },
-            ],
-          },
-        ],
-      },
-      { $set: { runCourierStatus: "booking", runCourierMessage: "" } },
-      { new: true },
-    ).lean();
-
-    if (!locked) {
-      const existing = await Orders.findOne({ orderId }).lean();
-      if (!existing) {
-        return NextResponse.json(
-          { message: "Order not found" },
-          { status: 404 },
-        );
-      }
-      if (existing.runCourierConsignmentNo) {
-        return NextResponse.json(
-          {
-            message: `Already sent to Run Courier. CN ${existing.runCourierConsignmentNo}`,
-            consignmentNo: existing.runCourierConsignmentNo,
-            order: existing,
-          },
-          { status: 409 },
-        );
-      }
-      return NextResponse.json(
-        { message: "This order is already being sent to Run Courier." },
-        { status: 409 },
-      );
+    let apiVendor = "";
+    let apiVendorTitle = "";
+    try {
+      const body = (await req.json()) as {
+        apiVendor?: string;
+        apiVendorTitle?: string;
+      };
+      apiVendor = String(body.apiVendor || "").trim();
+      apiVendorTitle = String(body.apiVendorTitle || "").trim();
+    } catch {
+      apiVendor = "";
     }
 
-    const result = await createRunCourierBooking({
-      orderId: locked.orderId,
-      fullName: locked.fullName,
-      email: locked.email,
-      phone: locked.phone,
-      address: locked.address,
-      city: locked.city,
-      notes: locked.notes,
-      items: (locked.items || []) as OrderItem[],
-      subtotal: locked.subtotal,
-      total: locked.total,
+    await dbConnect();
+    const result = await bookRunCourierOrder({
+      orderId,
+      apiVendor,
+      apiVendorTitle,
     });
 
     if (!result.ok) {
-      await Orders.updateOne(
-        { orderId },
-        {
-          $set: {
-            runCourierStatus: "failed",
-            runCourierMessage: result.message,
-          },
-        },
-      );
       return NextResponse.json(
-        { message: result.message },
+        {
+          message: result.message,
+          consignmentNo: result.consignmentNo,
+          invoiceLink: result.invoiceLink,
+          order: result.order,
+        },
         { status: result.status },
       );
     }
 
-    const order = await Orders.findOneAndUpdate(
-      { orderId },
-      {
-        $set: {
-          runCourierConsignmentNo: result.consignmentNo,
-          runCourierBookedAt: new Date(),
-          runCourierStatus: "booked",
-          runCourierMessage: result.message,
-        },
-      },
-      { new: true },
-    ).lean();
-
     return NextResponse.json(
       {
-        message: `Sent to Run Courier. CN ${result.consignmentNo}`,
+        message: result.message,
         consignmentNo: result.consignmentNo,
-        order,
+        invoiceLink: result.invoiceLink || "",
+        order: result.order,
       },
       { status: 200 },
     );

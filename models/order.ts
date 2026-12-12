@@ -3,6 +3,7 @@ import { model, models, Document, Schema, type Model } from "mongoose";
 interface OrderItem {
   id?: number | string;
   title: string;
+  image?: string;
   color?: string;
   qty: number;
   unit: number;
@@ -28,6 +29,15 @@ export interface OrderDocument extends Document {
   whatsappMessage?: string;
   whatsappSentAt?: Date | null;
   whatsappAttempts?: number;
+  /** First customer reply after confirmation (empty until captured). */
+  whatsappReply?: string;
+  whatsappRepliedAt?: Date | null;
+  /** Queued when a courier CN is created; sent one-by-one like confirmations. */
+  trackingWhatsAppSent?: boolean;
+  trackingWhatsAppReason?: string;
+  trackingWhatsAppMessage?: string;
+  trackingWhatsAppSentAt?: Date | null;
+  trackingWhatsAppAttempts?: number;
   confirmationStatus?: "pending" | "confirmed" | "cancelled";
   confirmationUpdatedAt?: Date | null;
   tcsConsignmentNo?: string;
@@ -38,6 +48,10 @@ export interface OrderDocument extends Document {
   runCourierBookedAt?: Date | null;
   runCourierStatus?: string;
   runCourierMessage?: string;
+  runCourierInvoiceLink?: string;
+  runCourierPortalOrderId?: string;
+  runCourierVendor?: string;
+  runCourierVendorTitle?: string;
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -62,6 +76,13 @@ const orderSchema = new Schema(
     whatsappMessage: { type: String, default: "" },
     whatsappSentAt: { type: Date, default: null },
     whatsappAttempts: { type: Number, default: 0 },
+    whatsappReply: { type: String, default: "" },
+    whatsappRepliedAt: { type: Date, default: null },
+    trackingWhatsAppSent: { type: Boolean, default: false },
+    trackingWhatsAppReason: { type: String, default: "" },
+    trackingWhatsAppMessage: { type: String, default: "" },
+    trackingWhatsAppSentAt: { type: Date, default: null },
+    trackingWhatsAppAttempts: { type: Number, default: 0 },
     confirmationStatus: {
       type: String,
       enum: ["pending", "confirmed", "cancelled"],
@@ -76,11 +97,22 @@ const orderSchema = new Schema(
     runCourierBookedAt: { type: Date, default: null },
     runCourierStatus: { type: String, default: "" },
     runCourierMessage: { type: String, default: "" },
+    runCourierInvoiceLink: { type: String, default: "" },
+    runCourierPortalOrderId: { type: String, default: "" },
+    runCourierVendor: { type: String, default: "" },
+    runCourierVendorTitle: { type: String, default: "" },
   },
   { timestamps: true },
 );
 
 const extraPaths = {
+  whatsappReply: { type: String, default: "" },
+  whatsappRepliedAt: { type: Date, default: null },
+  trackingWhatsAppSent: { type: Boolean, default: false },
+  trackingWhatsAppReason: { type: String, default: "" },
+  trackingWhatsAppMessage: { type: String, default: "" },
+  trackingWhatsAppSentAt: { type: Date, default: null },
+  trackingWhatsAppAttempts: { type: Number, default: 0 },
   confirmationStatus: {
     type: String,
     enum: ["pending", "confirmed", "cancelled"],
@@ -95,6 +127,10 @@ const extraPaths = {
   runCourierBookedAt: { type: Date, default: null },
   runCourierStatus: { type: String, default: "" },
   runCourierMessage: { type: String, default: "" },
+  runCourierInvoiceLink: { type: String, default: "" },
+  runCourierPortalOrderId: { type: String, default: "" },
+  runCourierVendor: { type: String, default: "" },
+  runCourierVendorTitle: { type: String, default: "" },
 };
 
 if (models.orders) {

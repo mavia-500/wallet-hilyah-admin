@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { jwtDecode } from "jwt-decode";
+import { orderItemImageSrc } from "@/lib/orderImage";
 
 interface DecodedToken {
   id: string;
@@ -16,6 +17,7 @@ interface DecodedToken {
 interface OrderItem {
   id?: number | string;
   title: string;
+  image?: string;
   color?: string;
   qty: number;
   unit: number;
@@ -40,6 +42,12 @@ interface Order {
   whatsappReason?: string;
   whatsappMessage?: string;
   whatsappSentAt?: string | null;
+  whatsappReply?: string;
+  whatsappRepliedAt?: string | null;
+  trackingWhatsAppSent?: boolean;
+  trackingWhatsAppReason?: string;
+  trackingWhatsAppMessage?: string;
+  trackingWhatsAppSentAt?: string | null;
   confirmationStatus?: "pending" | "confirmed" | "cancelled";
   confirmationUpdatedAt?: string | null;
   tcsConsignmentNo?: string;
@@ -50,8 +58,17 @@ interface Order {
   runCourierBookedAt?: string | null;
   runCourierStatus?: string;
   runCourierMessage?: string;
+  runCourierInvoiceLink?: string;
+  runCourierPortalOrderId?: string;
+  runCourierVendor?: string;
+  runCourierVendorTitle?: string;
   createdAt?: string;
   updatedAt?: string;
+}
+
+interface RunCourierVendor {
+  id: string;
+  title: string;
 }
 
 type ConfirmationStatus = "pending" | "confirmed" | "cancelled";
@@ -66,9 +83,9 @@ const CONFIRMATION_OPTIONS: {
 ];
 
 function confirmationClass(status?: string) {
-  if (status === "confirmed") return "text-green-700";
-  if (status === "cancelled") return "text-red-700";
-  return "text-amber-700";
+  if (status === "confirmed") return "text-[var(--success)]";
+  if (status === "cancelled") return "text-[var(--danger)]";
+  return "text-[var(--warn)]";
 }
 
 function formatMoney(value: number) {
@@ -86,6 +103,7 @@ function formatDate(value?: string | null) {
 interface DraftItem {
   id?: number | string;
   title: string;
+  image?: string;
   color: string;
   qty: string;
   unit: string;
@@ -104,7 +122,19 @@ interface OrderDraft {
 }
 
 const fieldClass =
-  "w-full rounded-lg border border-[var(--line)] bg-white px-2 py-2 text-sm";
+  "w-full rounded-lg border border-[var(--line)] bg-[var(--surface)] px-2 py-2 text-sm";
+
+function ItemPhoto({ image, title }: { image?: string; title: string }) {
+  const src = orderItemImageSrc(image);
+  if (!src) return null;
+  return (
+    <img
+      src={src}
+      alt={title}
+      className="h-12 w-12 shrink-0 rounded-md border border-[var(--line)] object-cover"
+    />
+  );
+}
 
 function toDraft(order: Order): OrderDraft {
   return {
@@ -119,6 +149,7 @@ function toDraft(order: Order): OrderDraft {
     items: (order.items || []).map((item) => ({
       id: item.id,
       title: item.title || "",
+      image: item.image || "",
       color: item.color || "",
       qty: String(item.qty ?? 1),
       unit: String(item.unit ?? 0),
@@ -154,6 +185,10 @@ export default function OrderDetailPage() {
   const [runCourierBusy, setRunCourierBusy] = useState(false);
   const [runCourierNotice, setRunCourierNotice] = useState("");
   const [runCourierError, setRunCourierError] = useState("");
+  const [runCourierVendors, setRunCourierVendors] = useState<
+    RunCourierVendor[]
+  >([]);
+  const [runCourierVendorKey, setRunCourierVendorKey] = useState("");
   const [waBusy, setWaBusy] = useState(false);
   const [waNotice, setWaNotice] = useState("");
   const [waError, setWaError] = useState("");
@@ -225,6 +260,27 @@ export default function OrderDetailPage() {
   }, [isAdmin, orderId]);
 
   useEffect(() => {
+    if (!isAdmin) return;
+
+    const loadVendors = async () => {
+      try {
+        const res = await fetch("/api/run-courier/vendors");
+        const data = await res.json();
+        if (!res.ok) {
+          setRunCourierVendors([]);
+          return;
+        }
+        setRunCourierVendors(data.vendors || []);
+      } catch (err) {
+        console.error(err);
+        setRunCourierVendors([]);
+      }
+    };
+
+    loadVendors();
+  }, [isAdmin]);
+
+  useEffect(() => {
     if (!order || openedEditor.current) return;
     const edit = new URLSearchParams(window.location.search).get("edit");
     if (edit === "1") {
@@ -271,8 +327,17 @@ export default function OrderDetailPage() {
 
   const sendToRunCourier = async () => {
     if (!order || runCourierBusy || order.runCourierConsignmentNo) return;
+
+    const [vendorId, ...titleParts] = runCourierVendorKey.split("|||");
+    const apiVendor = (vendorId || "").trim();
+    const apiVendorTitle = titleParts.join("|||").trim() || apiVendor;
+    if (!apiVendor) {
+      setRunCourierError("Select a Run Courier vendor before booking.");
+      return;
+    }
+
     const confirmed = window.confirm(
-      `Send ${order.fullName}'s order to Run Courier as COD ${formatMoney(order.total)}?`,
+      `Send ${order.fullName}'s order to Run Courier (${apiVendorTitle}) as COD ${formatMoney(order.total)}?`,
     );
     if (!confirmed) return;
 
@@ -282,7 +347,11 @@ export default function OrderDetailPage() {
     try {
       const res = await fetch(
         `/api/orders/${encodeURIComponent(order.orderId)}/run-courier`,
-        { method: "POST" },
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ apiVendor, apiVendorTitle }),
+        },
       );
       const data = await res.json();
       if (!res.ok) {
@@ -476,6 +545,7 @@ export default function OrderDetailPage() {
             items: draft.items.map((item) => ({
               id: item.id,
               title: item.title.trim(),
+              image: item.image || "",
               color: item.color.trim(),
               qty: Number(item.qty),
               unit: Number(item.unit),
@@ -557,25 +627,25 @@ export default function OrderDetailPage() {
       <div className="mx-auto mb-6 flex max-w-5xl flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-lg font-semibold">Hilyah Admin</h1>
-          <p className="text-sm text-gray-500">{adminEmail}</p>
+          <p className="text-sm text-[var(--muted)]">{adminEmail}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Link
             href="/dashboard"
-            className="rounded-lg border border-[var(--line)] bg-white px-3 py-1.5 text-sm hover:bg-gray-50"
+            className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-sm hover:bg-[var(--surface-hover)]"
           >
             Products
           </Link>
           <Link
             href="/orders"
-            className="rounded-lg border border-[var(--accent)] bg-blue-50 px-3 py-1.5 text-sm text-[var(--accent)]"
+            className="rounded-lg border border-[var(--accent)] bg-[var(--accent-soft)] px-3 py-1.5 text-sm text-[var(--accent)]"
           >
             Orders
           </Link>
           <button
             type="button"
             onClick={handleLogout}
-            className="rounded-lg border border-[var(--line)] bg-white px-3 py-1.5 text-sm hover:bg-gray-50"
+            className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-sm hover:bg-[var(--surface-hover)]"
           >
             Log out
           </button>
@@ -592,7 +662,7 @@ export default function OrderDetailPage() {
               ← Back to orders
             </Link>
             <h2 className="mt-2 text-xl font-bold">Order details</h2>
-            <p className="break-all text-sm text-gray-500">{orderId}</p>
+            <p className="break-all text-sm text-[var(--muted)]">{orderId}</p>
           </div>
           {order ? (
             <div className="flex flex-wrap items-center gap-2">
@@ -602,7 +672,7 @@ export default function OrderDetailPage() {
                     type="button"
                     onClick={cancelEdit}
                     disabled={saving}
-                    className="rounded-lg border border-[var(--line)] bg-white px-4 py-2 text-sm font-medium hover:bg-gray-50 disabled:opacity-60"
+                    className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-4 py-2 text-sm font-medium hover:bg-[var(--surface-hover)] disabled:opacity-60"
                   >
                     Cancel
                   </button>
@@ -610,7 +680,7 @@ export default function OrderDetailPage() {
                     type="button"
                     onClick={saveOrder}
                     disabled={saving}
-                    className="rounded-lg bg-[var(--accent)] px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-700 disabled:opacity-60"
+                    className="rounded-lg bg-[var(--accent)] px-4 py-2 text-sm font-medium text-white transition hover:bg-[var(--accent-hover)] disabled:opacity-60"
                   >
                     {saving ? "Saving..." : "Save changes"}
                   </button>
@@ -619,7 +689,7 @@ export default function OrderDetailPage() {
                 <button
                   type="button"
                   onClick={beginEdit}
-                  className="rounded-lg border border-[var(--line)] bg-white px-4 py-2 text-sm font-medium hover:bg-gray-50"
+                  className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-4 py-2 text-sm font-medium hover:bg-[var(--surface-hover)]"
                 >
                   Edit
                 </button>
@@ -628,7 +698,7 @@ export default function OrderDetailPage() {
                 type="button"
                 onClick={deleteOrder}
                 disabled={deleting || saving}
-                className="rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-60"
+                className="rounded-lg border border-[var(--danger)] bg-[var(--surface)] px-4 py-2 text-sm font-medium text-[var(--danger)] hover:bg-[var(--danger-soft)] disabled:opacity-60"
               >
                 {deleting ? "Deleting..." : "Delete"}
               </button>
@@ -636,7 +706,7 @@ export default function OrderDetailPage() {
                 type="button"
                 onClick={sendWhatsAppConfirmation}
                 disabled={waBusy || editing}
-                className="rounded-lg border border-green-600 bg-white px-4 py-2 text-sm font-medium text-green-700 transition hover:bg-green-50 disabled:cursor-not-allowed disabled:opacity-60"
+                className="rounded-lg border border-[var(--success)] bg-[var(--surface)] px-4 py-2 text-sm font-medium text-[var(--success)] transition hover:bg-[var(--success-soft)] disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {waBusy
                   ? "Sending WhatsApp..."
@@ -648,7 +718,7 @@ export default function OrderDetailPage() {
                 type="button"
                 onClick={sendToTcs}
                 disabled={tcsBusy || Boolean(order.tcsConsignmentNo) || editing}
-                className="rounded-lg bg-[var(--accent)] px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+                className="rounded-lg bg-[var(--accent)] px-4 py-2 text-sm font-medium text-white transition hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {order.tcsConsignmentNo
                   ? `Sent to TCS · CN ${order.tcsConsignmentNo}`
@@ -656,15 +726,39 @@ export default function OrderDetailPage() {
                     ? "Sending to TCS..."
                     : "Send to TCS"}
               </button>
+              {!order.runCourierConsignmentNo ? (
+                <label className="flex min-w-[12rem] items-center gap-2 text-sm">
+                  <span className="whitespace-nowrap text-[var(--muted)]">Vendor</span>
+                  <select
+                    value={runCourierVendorKey}
+                    disabled={runCourierBusy || editing}
+                    onChange={(event) =>
+                      setRunCourierVendorKey(event.target.value)
+                    }
+                    className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-2 py-2 text-sm disabled:opacity-60"
+                  >
+                    <option value="">Select vendor…</option>
+                    {runCourierVendors.map((vendor) => {
+                      const key = `${vendor.id}|||${vendor.title}`;
+                      return (
+                        <option key={key} value={key}>
+                          {vendor.title}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </label>
+              ) : null}
               <button
                 type="button"
                 onClick={sendToRunCourier}
                 disabled={
                   runCourierBusy ||
                   Boolean(order.runCourierConsignmentNo) ||
-                  editing
+                  editing ||
+                  (!order.runCourierConsignmentNo && !runCourierVendorKey)
                 }
-                className="rounded-lg border border-[var(--accent)] bg-white px-4 py-2 text-sm font-medium text-[var(--accent)] transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-60"
+                className="rounded-lg border border-[var(--accent)] bg-[var(--surface)] px-4 py-2 text-sm font-medium text-[var(--accent)] transition hover:bg-[var(--accent-soft)] disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {order.runCourierConsignmentNo
                   ? `Sent to Run Courier · CN ${order.runCourierConsignmentNo}`
@@ -672,15 +766,25 @@ export default function OrderDetailPage() {
                     ? "Sending to Run Courier..."
                     : "Send to Run Courier"}
               </button>
+              {order.runCourierInvoiceLink ? (
+                <a
+                  href={order.runCourierInvoiceLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-4 py-2 text-sm font-medium text-[var(--ink)] transition hover:bg-[var(--surface-hover)]"
+                >
+                  Open Run Courier invoice
+                </a>
+              ) : null}
             </div>
           ) : null}
         </div>
 
         {order ? (
-          <section className="rounded-xl border border-[var(--line)] bg-white p-4 shadow-sm">
+          <section className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-4 shadow-sm">
             <div className="flex flex-wrap items-end gap-3">
               <label className="min-w-[12rem] flex-1 text-sm">
-                <span className="mb-1 block font-medium text-gray-700">
+                <span className="mb-1 block font-medium text-[var(--ink-soft)]">
                   Confirmation status
                 </span>
                 <select
@@ -691,7 +795,7 @@ export default function OrderDetailPage() {
                       event.target.value as ConfirmationStatus,
                     )
                   }
-                  className={`w-full rounded-lg border border-[var(--line)] bg-white px-3 py-2 text-sm font-medium ${confirmationClass(order.confirmationStatus)} disabled:opacity-60`}
+                  className={`w-full rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-2 text-sm font-medium ${confirmationClass(order.confirmationStatus)} disabled:opacity-60`}
                 >
                   {CONFIRMATION_OPTIONS.map((option) => (
                     <option key={option.value} value={option.value}>
@@ -700,7 +804,7 @@ export default function OrderDetailPage() {
                   ))}
                 </select>
               </label>
-              <p className="pb-2 text-xs text-gray-400">
+              <p className="pb-2 text-xs text-[var(--muted)]">
                 {confirmBusy
                   ? "Saving…"
                   : order.confirmationUpdatedAt
@@ -708,59 +812,76 @@ export default function OrderDetailPage() {
                     : "Set after customer replies on WhatsApp"}
               </p>
             </div>
+            {order.whatsappReply ? (
+              <div className="mt-3 rounded-lg bg-[var(--surface-2)] px-3 py-2 text-sm">
+                <p className="text-xs font-medium text-[var(--muted)]">
+                  First WhatsApp reply
+                  {order.whatsappRepliedAt
+                    ? ` · ${formatDate(order.whatsappRepliedAt)}`
+                    : ""}
+                </p>
+                <p className="mt-1 font-medium text-[var(--ink)]">
+                  {order.whatsappReply}
+                </p>
+              </div>
+            ) : order.whatsappSent ? (
+              <p className="mt-3 text-xs text-[var(--warn)]">
+                Waiting for customer&apos;s first reply after confirmation…
+              </p>
+            ) : null}
           </section>
         ) : null}
 
         {notice ? (
-          <p className="rounded-md border border-green-300 bg-green-50 px-4 py-2 text-sm text-green-800">
+          <p className="rounded-md border border-[var(--success)] bg-[var(--success-soft)] px-4 py-2 text-sm text-[var(--success)]">
             {notice}
           </p>
         ) : null}
         {actionError ? (
-          <p className="rounded-md border border-red-300 bg-red-50 px-4 py-2 text-sm text-red-700">
+          <p className="rounded-md border border-[var(--danger)] bg-[var(--danger-soft)] px-4 py-2 text-sm text-[var(--danger)]">
             {actionError}
           </p>
         ) : null}
 
         {waNotice ? (
-          <p className="rounded-md border border-green-300 bg-green-50 px-4 py-2 text-sm text-green-800">
+          <p className="rounded-md border border-[var(--success)] bg-[var(--success-soft)] px-4 py-2 text-sm text-[var(--success)]">
             {waNotice}
           </p>
         ) : null}
         {waError ? (
-          <p className="rounded-md border border-red-300 bg-red-50 px-4 py-2 text-sm text-red-700">
+          <p className="rounded-md border border-[var(--danger)] bg-[var(--danger-soft)] px-4 py-2 text-sm text-[var(--danger)]">
             {waError}
           </p>
         ) : null}
 
         {tcsNotice ? (
-          <p className="rounded-md border border-green-300 bg-green-50 px-4 py-2 text-sm text-green-800">
+          <p className="rounded-md border border-[var(--success)] bg-[var(--success-soft)] px-4 py-2 text-sm text-[var(--success)]">
             {tcsNotice}
           </p>
         ) : null}
         {tcsError ? (
-          <p className="rounded-md border border-red-300 bg-red-50 px-4 py-2 text-sm text-red-700">
+          <p className="rounded-md border border-[var(--danger)] bg-[var(--danger-soft)] px-4 py-2 text-sm text-[var(--danger)]">
             {tcsError}
           </p>
         ) : null}
 
         {runCourierNotice ? (
-          <p className="rounded-md border border-green-300 bg-green-50 px-4 py-2 text-sm text-green-800">
+          <p className="rounded-md border border-[var(--success)] bg-[var(--success-soft)] px-4 py-2 text-sm text-[var(--success)]">
             {runCourierNotice}
           </p>
         ) : null}
         {runCourierError ? (
-          <p className="rounded-md border border-red-300 bg-red-50 px-4 py-2 text-sm text-red-700">
+          <p className="rounded-md border border-[var(--danger)] bg-[var(--danger-soft)] px-4 py-2 text-sm text-[var(--danger)]">
             {runCourierError}
           </p>
         ) : null}
 
         {fetching ? (
-          <p className="text-sm text-gray-500">Loading order details...</p>
+          <p className="text-sm text-[var(--muted)]">Loading order details...</p>
         ) : null}
 
         {error ? (
-          <p className="rounded-md border border-red-300 bg-red-50 px-4 py-2 text-sm text-red-700">
+          <p className="rounded-md border border-[var(--danger)] bg-[var(--danger-soft)] px-4 py-2 text-sm text-[var(--danger)]">
             {error}
           </p>
         ) : null}
@@ -770,25 +891,25 @@ export default function OrderDetailPage() {
         {order && editing && draft ? (
           <>
             {order.tcsConsignmentNo ? (
-              <p className="rounded-md border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900">
+              <p className="rounded-md border border-[var(--warn)] bg-[var(--warn-soft)] px-4 py-2 text-sm text-[var(--warn)]">
                 This order was already sent to TCS (CN {order.tcsConsignmentNo}).
                 Saving changes here does not update the TCS booking.
               </p>
             ) : null}
             {order.runCourierConsignmentNo ? (
-              <p className="rounded-md border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900">
+              <p className="rounded-md border border-[var(--warn)] bg-[var(--warn-soft)] px-4 py-2 text-sm text-[var(--warn)]">
                 This order was already sent to Run Courier (CN{" "}
                 {order.runCourierConsignmentNo}). Saving changes here does not
                 update the Run Courier booking.
               </p>
             ) : null}
             <div className="grid gap-4 md:grid-cols-2">
-              <section className="space-y-3 rounded-xl border border-[var(--line)] bg-white p-5 shadow-sm">
-                <h3 className="text-sm font-semibold uppercase tracking-wide text-gray-500">
+              <section className="space-y-3 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 shadow-sm">
+                <h3 className="text-sm font-semibold uppercase tracking-wide text-[var(--muted)]">
                   Customer
                 </h3>
                 <label className="block text-sm">
-                  <span className="mb-1 block text-gray-500">Name</span>
+                  <span className="mb-1 block text-[var(--muted)]">Name</span>
                   <input
                     className={fieldClass}
                     value={draft.fullName}
@@ -799,7 +920,7 @@ export default function OrderDetailPage() {
                   />
                 </label>
                 <label className="block text-sm">
-                  <span className="mb-1 block text-gray-500">Phone</span>
+                  <span className="mb-1 block text-[var(--muted)]">Phone</span>
                   <input
                     className={fieldClass}
                     value={draft.phone}
@@ -810,7 +931,7 @@ export default function OrderDetailPage() {
                   />
                 </label>
                 <label className="block text-sm">
-                  <span className="mb-1 block text-gray-500">Email</span>
+                  <span className="mb-1 block text-[var(--muted)]">Email</span>
                   <input
                     type="email"
                     className={fieldClass}
@@ -822,12 +943,12 @@ export default function OrderDetailPage() {
                 </label>
               </section>
 
-              <section className="space-y-3 rounded-xl border border-[var(--line)] bg-white p-5 shadow-sm">
-                <h3 className="text-sm font-semibold uppercase tracking-wide text-gray-500">
+              <section className="space-y-3 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 shadow-sm">
+                <h3 className="text-sm font-semibold uppercase tracking-wide text-[var(--muted)]">
                   Delivery
                 </h3>
                 <label className="block text-sm">
-                  <span className="mb-1 block text-gray-500">Address</span>
+                  <span className="mb-1 block text-[var(--muted)]">Address</span>
                   <textarea
                     className={`${fieldClass} min-h-20`}
                     value={draft.address}
@@ -838,7 +959,7 @@ export default function OrderDetailPage() {
                   />
                 </label>
                 <label className="block text-sm">
-                  <span className="mb-1 block text-gray-500">City</span>
+                  <span className="mb-1 block text-[var(--muted)]">City</span>
                   <input
                     className={fieldClass}
                     value={draft.city}
@@ -846,7 +967,7 @@ export default function OrderDetailPage() {
                   />
                 </label>
                 <label className="block text-sm">
-                  <span className="mb-1 block text-gray-500">Province</span>
+                  <span className="mb-1 block text-[var(--muted)]">Province</span>
                   <input
                     className={fieldClass}
                     value={draft.province}
@@ -856,7 +977,7 @@ export default function OrderDetailPage() {
                   />
                 </label>
                 <label className="block text-sm">
-                  <span className="mb-1 block text-gray-500">Notes</span>
+                  <span className="mb-1 block text-[var(--muted)]">Notes</span>
                   <textarea
                     className={`${fieldClass} min-h-16`}
                     value={draft.notes}
@@ -868,15 +989,15 @@ export default function OrderDetailPage() {
               </section>
             </div>
 
-            <section className="rounded-xl border border-[var(--line)] bg-white p-5 shadow-sm">
+            <section className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 shadow-sm">
               <div className="mb-3 flex items-center justify-between gap-3">
-                <h3 className="text-sm font-semibold uppercase tracking-wide text-gray-500">
+                <h3 className="text-sm font-semibold uppercase tracking-wide text-[var(--muted)]">
                   Items
                 </h3>
                 <button
                   type="button"
                   onClick={addItem}
-                  className="rounded-md border border-[var(--line)] bg-white px-3 py-1 text-sm hover:bg-gray-50"
+                  className="rounded-md border border-[var(--line)] bg-[var(--surface)] px-3 py-1 text-sm hover:bg-[var(--surface-hover)]"
                 >
                   Add item
                 </button>
@@ -888,17 +1009,20 @@ export default function OrderDetailPage() {
                     className="grid gap-2 rounded-lg border border-[var(--line)] p-3 md:grid-cols-[1.4fr_1fr_90px_120px_auto]"
                   >
                     <label className="block text-sm">
-                      <span className="mb-1 block text-gray-500">Product</span>
-                      <input
-                        className={fieldClass}
-                        value={item.title}
-                        onChange={(event) =>
-                          updateItem(index, "title", event.target.value)
-                        }
-                      />
+                      <span className="mb-1 block text-[var(--muted)]">Product</span>
+                      <span className="flex items-center gap-2">
+                        <ItemPhoto image={item.image} title={item.title} />
+                        <input
+                          className={`${fieldClass} min-w-0 flex-1`}
+                          value={item.title}
+                          onChange={(event) =>
+                            updateItem(index, "title", event.target.value)
+                          }
+                        />
+                      </span>
                     </label>
                     <label className="block text-sm">
-                      <span className="mb-1 block text-gray-500">Color</span>
+                      <span className="mb-1 block text-[var(--muted)]">Color</span>
                       <input
                         className={fieldClass}
                         value={item.color}
@@ -908,7 +1032,7 @@ export default function OrderDetailPage() {
                       />
                     </label>
                     <label className="block text-sm">
-                      <span className="mb-1 block text-gray-500">Qty</span>
+                      <span className="mb-1 block text-[var(--muted)]">Qty</span>
                       <input
                         type="number"
                         min={1}
@@ -921,7 +1045,7 @@ export default function OrderDetailPage() {
                       />
                     </label>
                     <label className="block text-sm">
-                      <span className="mb-1 block text-gray-500">Unit price</span>
+                      <span className="mb-1 block text-[var(--muted)]">Unit price</span>
                       <input
                         type="number"
                         min={0}
@@ -938,12 +1062,12 @@ export default function OrderDetailPage() {
                         type="button"
                         onClick={() => removeItem(index)}
                         disabled={draft.items.length <= 1}
-                        className="h-10 rounded-lg border border-red-300 px-3 text-sm text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"
+                        className="h-10 rounded-lg border border-[var(--danger)] px-3 text-sm text-[var(--danger)] hover:bg-[var(--danger-soft)] disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         Remove
                       </button>
                     </div>
-                    <p className="text-sm text-gray-500 md:col-span-5">
+                    <p className="text-sm text-[var(--muted)] md:col-span-5">
                       Line total {formatMoney(draftTotals(draft).lines[index] || 0)}
                     </p>
                   </div>
@@ -951,7 +1075,7 @@ export default function OrderDetailPage() {
               </div>
 
               <label className="mt-4 block max-w-xs text-sm">
-                <span className="mb-1 block text-gray-500">Delivery</span>
+                <span className="mb-1 block text-[var(--muted)]">Delivery</span>
                 <input
                   type="number"
                   min={0}
@@ -966,11 +1090,11 @@ export default function OrderDetailPage() {
 
               <div className="mt-4 space-y-1 border-t border-[var(--line)] pt-4 text-sm">
                 <div className="flex justify-between gap-4">
-                  <span className="text-gray-500">Subtotal</span>
+                  <span className="text-[var(--muted)]">Subtotal</span>
                   <span>{formatMoney(draftTotals(draft).subtotal)}</span>
                 </div>
                 <div className="flex justify-between gap-4">
-                  <span className="text-gray-500">Delivery</span>
+                  <span className="text-[var(--muted)]">Delivery</span>
                   <span>{formatMoney(draftTotals(draft).delivery)}</span>
                 </div>
                 <div className="flex justify-between gap-4 text-base font-semibold">
@@ -985,17 +1109,17 @@ export default function OrderDetailPage() {
         {order && !(editing && draft) ? (
           <>
             <div className="grid gap-4 md:grid-cols-2">
-              <section className="rounded-xl border border-[var(--line)] bg-white p-5 shadow-sm">
-                <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-gray-500">
+              <section className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 shadow-sm">
+                <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-[var(--muted)]">
                   Customer
                 </h3>
                 <dl className="space-y-2 text-sm">
                   <div>
-                    <dt className="text-gray-500">Name</dt>
+                    <dt className="text-[var(--muted)]">Name</dt>
                     <dd className="font-medium">{order.fullName}</dd>
                   </div>
                   <div>
-                    <dt className="text-gray-500">Phone</dt>
+                    <dt className="text-[var(--muted)]">Phone</dt>
                     <dd className="font-medium">
                       <a
                         href={`tel:${order.phone}`}
@@ -1006,7 +1130,7 @@ export default function OrderDetailPage() {
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-gray-500">Email</dt>
+                    <dt className="text-[var(--muted)]">Email</dt>
                     <dd className="font-medium">
                       {order.email ? (
                         <a
@@ -1023,29 +1147,29 @@ export default function OrderDetailPage() {
                 </dl>
               </section>
 
-              <section className="rounded-xl border border-[var(--line)] bg-white p-5 shadow-sm">
-                <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-gray-500">
+              <section className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 shadow-sm">
+                <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-[var(--muted)]">
                   Delivery
                 </h3>
                 <dl className="space-y-2 text-sm">
                   <div>
-                    <dt className="text-gray-500">Address</dt>
+                    <dt className="text-[var(--muted)]">Address</dt>
                     <dd className="font-medium whitespace-pre-wrap">
                       {order.address}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-gray-500">City</dt>
+                    <dt className="text-[var(--muted)]">City</dt>
                     <dd className="font-medium">{order.city || "Not provided"}</dd>
                   </div>
                   <div>
-                    <dt className="text-gray-500">Province</dt>
+                    <dt className="text-[var(--muted)]">Province</dt>
                     <dd className="font-medium">
                       {order.province || "Not provided"}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-gray-500">Notes</dt>
+                    <dt className="text-[var(--muted)]">Notes</dt>
                     <dd className="font-medium whitespace-pre-wrap">
                       {order.notes?.trim() ? order.notes : "—"}
                     </dd>
@@ -1054,14 +1178,14 @@ export default function OrderDetailPage() {
               </section>
             </div>
 
-            <section className="rounded-xl border border-[var(--line)] bg-white p-5 shadow-sm">
-              <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-gray-500">
+            <section className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 shadow-sm">
+              <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-[var(--muted)]">
                 Items
               </h3>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[520px] text-left text-sm">
                   <thead>
-                    <tr className="border-b border-[var(--line)] text-gray-500">
+                    <tr className="border-b border-[var(--line)] text-[var(--muted)]">
                       <th className="pb-2 pr-3 font-medium">Product</th>
                       <th className="pb-2 pr-3 font-medium">Color</th>
                       <th className="pb-2 pr-3 font-medium">Qty</th>
@@ -1075,7 +1199,12 @@ export default function OrderDetailPage() {
                         key={`${item.id ?? item.title}-${index}`}
                         className="border-b border-[var(--line)] last:border-0"
                       >
-                        <td className="py-3 pr-3 font-medium">{item.title}</td>
+                        <td className="py-3 pr-3 font-medium">
+                          <span className="flex items-center gap-3">
+                            <ItemPhoto image={item.image} title={item.title} />
+                            <span>{item.title}</span>
+                          </span>
+                        </td>
                         <td className="py-3 pr-3">{item.color || "—"}</td>
                         <td className="py-3 pr-3">{item.qty}</td>
                         <td className="py-3 pr-3">{formatMoney(item.unit)}</td>
@@ -1088,11 +1217,11 @@ export default function OrderDetailPage() {
 
               <div className="mt-4 space-y-1 border-t border-[var(--line)] pt-4 text-sm">
                 <div className="flex justify-between gap-4">
-                  <span className="text-gray-500">Subtotal</span>
+                  <span className="text-[var(--muted)]">Subtotal</span>
                   <span>{formatMoney(order.subtotal)}</span>
                 </div>
                 <div className="flex justify-between gap-4">
-                  <span className="text-gray-500">Delivery</span>
+                  <span className="text-[var(--muted)]">Delivery</span>
                   <span>{formatMoney(order.delivery)}</span>
                 </div>
                 <div className="flex justify-between gap-4 text-base font-semibold">
@@ -1105,27 +1234,27 @@ export default function OrderDetailPage() {
         ) : null}
 
         {order ? (
-          <section className="rounded-xl border border-[var(--line)] bg-white p-5 shadow-sm">
-            <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-gray-500">
+          <section className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 shadow-sm">
+            <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-[var(--muted)]">
               Meta
             </h3>
               <dl className="grid gap-3 text-sm sm:grid-cols-3">
                 <div>
-                  <dt className="text-gray-500">Placed</dt>
+                  <dt className="text-[var(--muted)]">Placed</dt>
                   <dd className="font-medium">{formatDate(order.createdAt)}</dd>
                 </div>
                 <div>
-                  <dt className="text-gray-500">Updated</dt>
+                  <dt className="text-[var(--muted)]">Updated</dt>
                   <dd className="font-medium">{formatDate(order.updatedAt)}</dd>
                 </div>
                 <div>
-                  <dt className="text-gray-500">Email notification</dt>
+                  <dt className="text-[var(--muted)]">Email notification</dt>
                   <dd className="font-medium">
                     {order.emailed ? "Sent" : "Not sent"}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-gray-500">WhatsApp</dt>
+                  <dt className="text-[var(--muted)]">WhatsApp</dt>
                   <dd className="font-medium">
                     {order.whatsappSent
                       ? `Sent (${formatDate(order.whatsappSentAt)})`
@@ -1133,7 +1262,15 @@ export default function OrderDetailPage() {
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-gray-500">TCS</dt>
+                  <dt className="text-[var(--muted)]">Tracking WhatsApp</dt>
+                  <dd className="font-medium">
+                    {order.trackingWhatsAppSent
+                      ? `Sent (${formatDate(order.trackingWhatsAppSentAt)})`
+                      : order.trackingWhatsAppReason || "Not queued"}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-[var(--muted)]">TCS</dt>
                   <dd className="font-medium">
                     {order.tcsConsignmentNo
                       ? `CN ${order.tcsConsignmentNo} (${formatDate(order.tcsBookedAt)})`
@@ -1143,7 +1280,7 @@ export default function OrderDetailPage() {
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-gray-500">Run Courier</dt>
+                  <dt className="text-[var(--muted)]">Run Courier</dt>
                   <dd className="font-medium">
                     {order.runCourierConsignmentNo
                       ? `CN ${order.runCourierConsignmentNo} (${formatDate(order.runCourierBookedAt)})`
@@ -1151,11 +1288,34 @@ export default function OrderDetailPage() {
                         ? order.runCourierMessage || "Booking failed"
                         : "Not sent"}
                   </dd>
+                  {order.runCourierVendorTitle || order.runCourierVendor ? (
+                    <dd className="mt-1 text-sm text-[var(--muted)]">
+                      Vendor:{" "}
+                      {order.runCourierVendorTitle || order.runCourierVendor}
+                    </dd>
+                  ) : null}
+                  {order.runCourierInvoiceLink ? (
+                    <dd className="mt-1">
+                      <a
+                        href={order.runCourierInvoiceLink}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-sm font-medium text-[var(--accent)] hover:underline"
+                      >
+                        Open invoice
+                      </a>
+                    </dd>
+                  ) : null}
                 </div>
               </dl>
               {order.whatsappMessage ? (
-                <pre className="mt-4 whitespace-pre-wrap rounded-lg bg-gray-50 p-3 text-xs text-gray-700">
+                <pre className="mt-4 whitespace-pre-wrap rounded-lg bg-[var(--surface-2)] p-3 text-xs text-[var(--ink-soft)]">
                   {order.whatsappMessage}
+                </pre>
+              ) : null}
+              {order.trackingWhatsAppMessage ? (
+                <pre className="mt-3 whitespace-pre-wrap rounded-lg bg-[var(--surface-2)] p-3 text-xs text-[var(--ink-soft)]">
+                  {order.trackingWhatsAppMessage}
                 </pre>
               ) : null}
             </section>

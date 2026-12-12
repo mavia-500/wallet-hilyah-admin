@@ -97,6 +97,15 @@ export async function POST() {
           whatsappReason: wa.reason,
           whatsappMessage: wa.message || "",
           whatsappSentAt: wa.sent ? new Date() : null,
+          ...(wa.sent
+            ? {
+                whatsappReply: "",
+                whatsappRepliedAt: null,
+                confirmationStatus: "pending",
+                confirmationUpdatedAt: new Date(),
+                whatsappConfirmation: "pending",
+              }
+            : {}),
         },
       },
     );

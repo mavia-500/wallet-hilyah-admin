@@ -19,11 +19,20 @@ export function quantity(value: unknown) {
 export type NormalizedItem = {
   id?: string | number;
   title: string;
+  image?: string;
   color: string;
   qty: number;
   unit: number;
   lineTotal: number;
 };
+
+function itemImage(value: unknown) {
+  const image = text(value);
+  if (!image) return "";
+  if (image.startsWith("https://") || image.startsWith("http://")) return image;
+  if (image.startsWith("/")) return image;
+  return "";
+}
 
 export function normalizeItems(value: unknown) {
   if (!Array.isArray(value) || value.length === 0) {
@@ -44,6 +53,7 @@ export function normalizeItems(value: unknown) {
     const item = raw as {
       id?: unknown;
       title?: unknown;
+      image?: unknown;
       color?: unknown;
       qty?: unknown;
       unit?: unknown;
@@ -64,9 +74,11 @@ export function normalizeItems(value: unknown) {
       typeof item.id === "string" || typeof item.id === "number"
         ? item.id
         : undefined;
+    const image = itemImage(item.image);
 
     items.push({
       ...(id !== undefined ? { id } : {}),
+      ...(image ? { image } : {}),
       title,
       color: text(item.color),
       qty,
