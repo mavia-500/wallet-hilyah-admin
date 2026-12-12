@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { jwtDecode } from "jwt-decode";
 import { downloadOrderImagesZip } from "@/lib/downloadOrderImages";
+import { downloadOrderInvoicesZip } from "@/lib/downloadOrderInvoices";
 import { orderItemImageSrc, uniqueOrderImages } from "@/lib/orderImage";
 
 type SortOption = "newest" | "oldest" | "price-high" | "price-low";
@@ -319,6 +320,9 @@ export default function OrdersPage() {
   const [imageBusy, setImageBusy] = useState(false);
   const [imageNotice, setImageNotice] = useState("");
   const [imageError, setImageError] = useState("");
+  const [invoiceBusy, setInvoiceBusy] = useState(false);
+  const [invoiceNotice, setInvoiceNotice] = useState("");
+  const [invoiceError, setInvoiceError] = useState("");
   const sendingRef = useRef(false);
   const cancelledRef = useRef(false);
 
@@ -637,7 +641,7 @@ export default function OrdersPage() {
   };
 
   const downloadProductImages = async () => {
-    if (imageBusy) return;
+    if (imageBusy || invoiceBusy) return;
     const orderIds = selectedOrders.map((order) => order.orderId);
     if (!orderIds.length) {
       setImageError("Select at least one order to download images.");
@@ -665,6 +669,34 @@ export default function OrdersPage() {
       setImageError("Could not download product images");
     } finally {
       setImageBusy(false);
+    }
+  };
+
+  const downloadInvoices = async () => {
+    if (invoiceBusy || imageBusy) return;
+    const orderIds = selectedOrders.map((order) => order.orderId);
+    if (!orderIds.length) {
+      setInvoiceError("Select at least one order to download invoices.");
+      return;
+    }
+
+    setInvoiceBusy(true);
+    setInvoiceError("");
+    setInvoiceNotice("");
+    try {
+      const result = await downloadOrderInvoicesZip(orderIds);
+      if (!result.ok) {
+        setInvoiceError(result.message);
+        return;
+      }
+      setInvoiceNotice(
+        `Downloaded ${result.count} invoice PDF${result.count === 1 ? "" : "s"} from ${orderIds.length} selected order${orderIds.length === 1 ? "" : "s"}.`,
+      );
+    } catch (err) {
+      console.error(err);
+      setInvoiceError("Could not download invoice PDFs");
+    } finally {
+      setInvoiceBusy(false);
     }
   };
 
@@ -890,57 +922,80 @@ export default function OrdersPage() {
           </p>
         ) : null}
 
-        {bookableOrders.length > 0 ? (
+        {invoiceNotice ? (
+          <p className="rounded-md border border-[var(--success)] bg-[var(--success-soft)] px-4 py-2 text-sm text-[var(--success)]">
+            {invoiceNotice}
+          </p>
+        ) : null}
+
+        {invoiceError ? (
+          <p className="rounded-md border border-[var(--danger)] bg-[var(--danger-soft)] px-4 py-2 text-sm text-[var(--danger)]">
+            {invoiceError}
+          </p>
+        ) : null}
+
+        {sortedOrders.length > 0 ? (
           <div className="flex flex-wrap items-end gap-3 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-4 shadow-sm">
-            <label className="flex items-center gap-2 text-sm text-[var(--ink-soft)]">
-              <input
-                type="checkbox"
-                checked={allBookableSelected}
-                onChange={(event) =>
-                  toggleSelectAllBookable(event.target.checked)
+            {bookableOrders.length > 0 ? (
+              <label className="flex items-center gap-2 text-sm text-[var(--ink-soft)]">
+                <input
+                  type="checkbox"
+                  checked={allBookableSelected}
+                  onChange={(event) =>
+                    toggleSelectAllBookable(event.target.checked)
+                  }
+                  disabled={bulkBusy || imageBusy || invoiceBusy}
+                />
+                <span>
+                  Select all bookable ({bookableOrders.length})
+                </span>
+              </label>
+            ) : null}
+            {bookableOrders.length > 0 ? (
+              <label className="flex min-w-[12rem] flex-col gap-1 text-sm text-[var(--muted)]">
+                <span>Run Courier vendor</span>
+                <select
+                  value={bulkVendorKey}
+                  disabled={bulkBusy || imageBusy || invoiceBusy}
+                  onChange={(event) => setBulkVendorKey(event.target.value)}
+                  className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-sm text-[var(--ink)] disabled:opacity-60"
+                >
+                  <option value="">Select vendor…</option>
+                  {runCourierVendors.map((vendor) => {
+                    const key = `${vendor.id}|||${vendor.title}`;
+                    return (
+                      <option key={key} value={key}>
+                        {vendor.title}
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+            ) : null}
+            {bookableOrders.length > 0 ? (
+              <button
+                type="button"
+                onClick={bulkBookRunCourier}
+                disabled={
+                  bulkBusy ||
+                  imageBusy ||
+                  invoiceBusy ||
+                  !selectedIds.length ||
+                  !bulkVendorKey
                 }
-                disabled={bulkBusy}
-              />
-              <span>
-                Select all bookable ({bookableOrders.length})
-              </span>
-            </label>
-            <label className="flex min-w-[12rem] flex-col gap-1 text-sm text-[var(--muted)]">
-              <span>Run Courier vendor</span>
-              <select
-                value={bulkVendorKey}
-                disabled={bulkBusy}
-                onChange={(event) => setBulkVendorKey(event.target.value)}
-                className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-sm text-[var(--ink)] disabled:opacity-60"
+                className="rounded-lg border border-[var(--accent)] bg-[var(--surface)] px-4 py-1.5 text-sm font-medium text-[var(--accent)] transition hover:bg-[var(--accent-soft)] disabled:cursor-not-allowed disabled:opacity-60"
               >
-                <option value="">Select vendor…</option>
-                {runCourierVendors.map((vendor) => {
-                  const key = `${vendor.id}|||${vendor.title}`;
-                  return (
-                    <option key={key} value={key}>
-                      {vendor.title}
-                    </option>
-                  );
-                })}
-              </select>
-            </label>
-            <button
-              type="button"
-              onClick={bulkBookRunCourier}
-              disabled={
-                bulkBusy || imageBusy || !selectedIds.length || !bulkVendorKey
-              }
-              className="rounded-lg border border-[var(--accent)] bg-[var(--surface)] px-4 py-1.5 text-sm font-medium text-[var(--accent)] transition hover:bg-[var(--accent-soft)] disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {bulkBusy
-                ? "Booking selected…"
-                : `Book selected on Run Courier (${selectedIds.length})`}
-            </button>
+                {bulkBusy
+                  ? "Booking selected…"
+                  : `Book selected on Run Courier (${selectedIds.length})`}
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={downloadProductImages}
               disabled={
                 imageBusy ||
+                invoiceBusy ||
                 bulkBusy ||
                 !selectedIds.length ||
                 downloadImageCount < 1
@@ -950,6 +1005,18 @@ export default function OrdersPage() {
               {imageBusy
                 ? "Preparing images…"
                 : `Download images (${downloadImageCount})`}
+            </button>
+            <button
+              type="button"
+              onClick={downloadInvoices}
+              disabled={
+                invoiceBusy || imageBusy || bulkBusy || !selectedIds.length
+              }
+              className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-4 py-1.5 text-sm font-medium hover:bg-[var(--surface-hover)] disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {invoiceBusy
+                ? "Preparing invoices…"
+                : `Download invoices PDF (${selectedIds.length})`}
             </button>
             {selectedIds.length > 0 ? (
               <div className="ml-auto text-right">
@@ -988,13 +1055,11 @@ export default function OrdersPage() {
                   type="checkbox"
                   className="mt-1"
                   checked={selectedIds.includes(order.orderId)}
-                  disabled={
-                    bulkBusy || Boolean(order.runCourierConsignmentNo)
-                  }
+                  disabled={bulkBusy || imageBusy || invoiceBusy}
                   title={
                     order.runCourierConsignmentNo
-                      ? "Already booked on Run Courier"
-                      : "Select for Run Courier bulk booking"
+                      ? "Select for invoice / image download"
+                      : "Select for booking, invoices, or images"
                   }
                   onChange={(event) =>
                     toggleSelected(order.orderId, event.target.checked)

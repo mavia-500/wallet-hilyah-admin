@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { jwtDecode } from "jwt-decode";
+import { orderItemImageSrc } from "@/lib/orderImage";
 import { parsePastedOrder } from "@/lib/parsePastedOrder";
 
 interface DecodedToken {
@@ -19,6 +20,8 @@ interface DraftItem {
   color: string;
   qty: string;
   unit: string;
+  image: string;
+  storeUrl: string;
 }
 
 interface OrderDraft {
@@ -36,6 +39,17 @@ interface OrderDraft {
 const fieldClass =
   "w-full rounded-lg border border-[var(--line)] bg-[var(--surface)] px-2 py-2 text-sm";
 
+function emptyItem(): DraftItem {
+  return {
+    title: "",
+    color: "",
+    qty: "1",
+    unit: "0",
+    image: "",
+    storeUrl: "",
+  };
+}
+
 function emptyDraft(): OrderDraft {
   return {
     fullName: "",
@@ -46,7 +60,25 @@ function emptyDraft(): OrderDraft {
     city: "",
     notes: "",
     delivery: "0",
-    items: [{ title: "", color: "", qty: "1", unit: "0" }],
+    items: [emptyItem()],
+  };
+}
+
+function withItemDefaults(
+  item: Partial<DraftItem> & {
+    title?: string;
+    color?: string;
+    qty?: string;
+    unit?: string;
+  },
+): DraftItem {
+  return {
+    title: item.title || "",
+    color: item.color || "",
+    qty: item.qty || "1",
+    unit: item.unit || "0",
+    image: item.image || "",
+    storeUrl: item.storeUrl || "",
   };
 }
 
@@ -76,6 +108,9 @@ export default function NewOrderPage() {
   const [parseWarnings, setParseWarnings] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [fetchingItemIndex, setFetchingItemIndex] = useState<number | null>(
+    null,
+  );
 
   useEffect(() => {
     const token = localStorage.getItem("adminToken");
@@ -132,8 +167,8 @@ export default function NewOrderPage() {
       notes: parsed.notes,
       delivery: parsed.delivery || "0",
       items: parsed.items.length
-        ? parsed.items
-        : [{ title: "", color: "", qty: "1", unit: "0" }],
+        ? parsed.items.map((item) => withItemDefaults(item))
+        : [emptyItem()],
     });
     setError("");
     setParseWarnings(warnings);
@@ -167,11 +202,63 @@ export default function NewOrderPage() {
   const addItem = () => {
     setDraft((current) => ({
       ...current,
-      items: [
-        ...current.items,
-        { title: "", color: "", qty: "1", unit: "0" },
-      ],
+      items: [...current.items, emptyItem()],
     }));
+  };
+
+  const fetchItemFromStore = async (index: number) => {
+    if (fetchingItemIndex != null || saving) return;
+    const storeUrl = draft.items[index]?.storeUrl?.trim() || "";
+    if (!storeUrl) {
+      setError("Paste a storefront product link on that item first.");
+      return;
+    }
+
+    setFetchingItemIndex(index);
+    setError("");
+    try {
+      const res = await fetch("/api/storefront/product", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: storeUrl }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.message || "Could not fetch that storefront product");
+        return;
+      }
+      const product = data.product as {
+        title?: string;
+        color?: string;
+        unitPrice?: number;
+        image?: string;
+        href?: string;
+      };
+      setDraft((current) => {
+        const items = current.items.map((item, itemIndex) =>
+          itemIndex === index
+            ? {
+                ...item,
+                title: String(product.title || item.title),
+                color: String(product.color || item.color),
+                unit: String(
+                  Number.isFinite(Number(product.unitPrice))
+                    ? product.unitPrice
+                    : item.unit,
+                ),
+                image: String(product.image || item.image),
+                storeUrl: String(product.href || item.storeUrl),
+              }
+            : item,
+        );
+        return { ...current, items };
+      });
+    } catch (err) {
+      console.error(err);
+      setError("Could not reach the storefront product lookup");
+    } finally {
+      setFetchingItemIndex(null);
+    }
   };
 
   const removeItem = (index: number) => {
@@ -240,6 +327,7 @@ export default function NewOrderPage() {
             color: item.color.trim(),
             qty: Number(item.qty),
             unit: Number(item.unit),
+            ...(item.image.trim() ? { image: item.image.trim() } : {}),
           })),
         }),
       });
@@ -477,11 +565,42 @@ export default function NewOrderPage() {
             </button>
           </div>
           <div className="space-y-3">
-            {draft.items.map((item, index) => (
+            {draft.items.map((item, index) => {
+              const preview = orderItemImageSrc(item.image);
+              return (
               <div
                 key={`new-${index}`}
                 className="grid gap-2 rounded-lg border border-[var(--line)] p-3 md:grid-cols-[1.4fr_1fr_90px_120px_auto]"
               >
+                <label className="block text-sm md:col-span-5">
+                  <span className="mb-1 block text-[var(--muted)]">
+                    Storefront product link
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    <input
+                      className={`${fieldClass} min-w-[16rem] flex-1`}
+                      placeholder="https://www.hilyah.online/bifoldwallet/..."
+                      value={item.storeUrl}
+                      onChange={(event) =>
+                        updateItem(index, "storeUrl", event.target.value)
+                      }
+                    />
+                    <button
+                      type="button"
+                      onClick={() => fetchItemFromStore(index)}
+                      disabled={
+                        fetchingItemIndex != null ||
+                        saving ||
+                        !item.storeUrl.trim()
+                      }
+                      className="rounded-lg border border-[var(--accent)] bg-[var(--surface)] px-3 py-2 text-sm font-medium text-[var(--accent)] hover:bg-[var(--accent-soft)] disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {fetchingItemIndex === index
+                        ? "Fetching…"
+                        : "Fetch from store"}
+                    </button>
+                  </div>
+                </label>
                 <label className="block text-sm">
                   <span className="mb-1 block text-[var(--muted)]">Product</span>
                   <input
@@ -538,11 +657,19 @@ export default function NewOrderPage() {
                     Remove
                   </button>
                 </div>
-                <p className="text-sm text-[var(--muted)] md:col-span-5">
-                  Line total {formatMoney(totals.lines[index] || 0)}
-                </p>
+                <div className="flex flex-wrap items-center gap-3 text-sm text-[var(--muted)] md:col-span-5">
+                  {preview ? (
+                    <img
+                      src={preview}
+                      alt={item.title || "Product"}
+                      className="h-14 w-14 rounded-md border border-[var(--line)] object-cover"
+                    />
+                  ) : null}
+                  <span>Line total {formatMoney(totals.lines[index] || 0)}</span>
+                </div>
               </div>
-            ))}
+              );
+            })}
           </div>
 
           <label className="mt-4 block max-w-xs text-sm">
