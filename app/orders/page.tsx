@@ -68,6 +68,13 @@ interface Order {
   runCourierConsignmentNo?: string;
   runCourierBookedAt?: string | null;
   runCourierInvoiceLink?: string;
+  addressCheckStatus?: "ok" | "warning" | "bad" | "skipped" | "";
+  addressCheckMessage?: string;
+  addressCheckReasons?: string[];
+  addressCheckSuggestion?: string;
+  addressCheckCitySpellingIncorrect?: boolean;
+  addressCheckCorrectedCity?: string;
+  addressCheckAt?: string | null;
   createdAt?: string;
 }
 
@@ -101,6 +108,19 @@ function ItemPhotos({ items }: { items?: OrderItem[] }) {
 
 function formatMoney(value: number) {
   return `Rs ${Number(value || 0).toLocaleString("en-PK")}`;
+}
+
+function addressCheckBannerClass(status?: string) {
+  if (status === "bad") {
+    return "border-[var(--danger)] bg-[var(--danger-soft)] text-[var(--danger)]";
+  }
+  if (status === "warning") {
+    return "border-amber-500/50 bg-amber-500/10 text-amber-200";
+  }
+  if (status === "ok") {
+    return "border-[var(--success)] bg-[var(--success-soft)] text-[var(--success)]";
+  }
+  return "border-[var(--line)] bg-[var(--surface-hover)] text-[var(--muted)]";
 }
 
 function formatDate(value?: string) {
@@ -1081,6 +1101,25 @@ export default function OrdersPage() {
                       {order.orderId}
                     </p>
                     <ItemPhotos items={order.items} />
+                    {order.addressCheckStatus === "warning" ||
+                    order.addressCheckStatus === "bad" ? (
+                      <p
+                        className={`rounded-md border px-2.5 py-1 text-xs ${addressCheckBannerClass(
+                          order.addressCheckStatus,
+                        )}`}
+                      >
+                        Address {order.addressCheckStatus}:{" "}
+                        {order.addressCheckCitySpellingIncorrect
+                          ? `City spelling is incorrect${
+                              order.addressCheckCorrectedCity
+                                ? ` — use "${order.addressCheckCorrectedCity}"`
+                                : ""
+                            }. `
+                          : ""}
+                        {order.addressCheckMessage ||
+                          "Review before sending to courier."}
+                      </p>
+                    ) : null}
                     <p
                       className={`text-xs font-medium ${confirmationClass(order.confirmationStatus)}`}
                     >

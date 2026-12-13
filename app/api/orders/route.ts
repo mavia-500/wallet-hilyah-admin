@@ -1,4 +1,5 @@
 import dbConnect from "@/config/db";
+import { applyAddressCheckToOrder } from "@/lib/applyAddressCheck";
 import { createManualOrderId, parseOrderBody } from "@/lib/orderPayload";
 import Orders from "@/models/order";
 import { NextResponse } from "next/server";
@@ -63,10 +64,31 @@ export async function POST(req: Request) {
       );
     }
 
+    let created =
+      order.toObject && typeof order.toObject === "function"
+        ? order.toObject()
+        : order;
+    try {
+      const applied = await applyAddressCheckToOrder(
+        created.orderId,
+        {
+          fullName: created.fullName,
+          phone: created.phone,
+          address: created.address,
+          city: created.city,
+          province: created.province,
+        },
+        { force: true },
+      );
+      if (applied?.order) created = applied.order;
+    } catch (error) {
+      console.error("Address check on create failed:", error);
+    }
+
     return NextResponse.json(
       {
         message: "Order created",
-        order: order.toObject ? order.toObject() : order,
+        order: created,
       },
       { status: 201 },
     );

@@ -62,6 +62,13 @@ interface Order {
   runCourierPortalOrderId?: string;
   runCourierVendor?: string;
   runCourierVendorTitle?: string;
+  addressCheckStatus?: "ok" | "warning" | "bad" | "skipped" | "";
+  addressCheckMessage?: string;
+  addressCheckReasons?: string[];
+  addressCheckSuggestion?: string;
+  addressCheckCitySpellingIncorrect?: boolean;
+  addressCheckCorrectedCity?: string;
+  addressCheckAt?: string | null;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -199,7 +206,21 @@ export default function OrderDetailPage() {
   const [deleting, setDeleting] = useState(false);
   const [notice, setNotice] = useState("");
   const [actionError, setActionError] = useState("");
+  const [addressCheckBusy, setAddressCheckBusy] = useState(false);
   const openedEditor = useRef(false);
+
+  function addressCheckBannerClass(status?: string) {
+    if (status === "bad") {
+      return "border-[var(--danger)] bg-[var(--danger-soft)] text-[var(--danger)]";
+    }
+    if (status === "warning") {
+      return "border-amber-500/50 bg-amber-500/10 text-amber-200";
+    }
+    if (status === "ok") {
+      return "border-[var(--success)] bg-[var(--success-soft)] text-[var(--success)]";
+    }
+    return "border-[var(--line)] bg-[var(--surface-hover)] text-[var(--muted)]";
+  }
 
   useEffect(() => {
     const token = localStorage.getItem("adminToken");
@@ -399,6 +420,31 @@ export default function OrderDetailPage() {
       setWaError("Could not reach the server");
     } finally {
       setWaBusy(false);
+    }
+  };
+
+  const recheckAddress = async () => {
+    if (!order || addressCheckBusy) return;
+    setAddressCheckBusy(true);
+    setActionError("");
+    setNotice("");
+    try {
+      const res = await fetch(
+        `/api/orders/${encodeURIComponent(order.orderId)}/address-check`,
+        { method: "POST" },
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        setActionError(data.message || "Address check failed");
+        return;
+      }
+      if (data.order) setOrder(data.order);
+      setNotice(data.message || "Address checked.");
+    } catch (err) {
+      console.error(err);
+      setActionError("Could not reach the server");
+    } finally {
+      setAddressCheckBusy(false);
     }
   };
 
@@ -1148,9 +1194,56 @@ export default function OrderDetailPage() {
               </section>
 
               <section className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 shadow-sm">
-                <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-[var(--muted)]">
-                  Delivery
-                </h3>
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold uppercase tracking-wide text-[var(--muted)]">
+                    Delivery
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={recheckAddress}
+                    disabled={addressCheckBusy}
+                    className="rounded-md border border-[var(--line)] px-2.5 py-1 text-xs hover:bg-[var(--surface-hover)] disabled:opacity-60"
+                  >
+                    {addressCheckBusy ? "Checking…" : "Recheck address"}
+                  </button>
+                </div>
+                {order.addressCheckStatus ? (
+                  <div
+                    className={`mb-3 rounded-md border px-3 py-2 text-sm ${addressCheckBannerClass(
+                      order.addressCheckStatus,
+                    )}`}
+                  >
+                    <p className="font-medium">
+                      Address {order.addressCheckStatus}
+                      {order.addressCheckMessage
+                        ? `: ${order.addressCheckMessage}`
+                        : ""}
+                    </p>
+                    {order.addressCheckCitySpellingIncorrect ? (
+                      <p className="mt-1 text-xs font-medium opacity-95">
+                        City spelling is incorrect
+                        {order.addressCheckCorrectedCity
+                          ? ` — correct spelling: ${order.addressCheckCorrectedCity}`
+                          : ""}
+                      </p>
+                    ) : null}
+                    {order.addressCheckReasons?.length ? (
+                      <ul className="mt-1 list-disc pl-4 text-xs opacity-90">
+                        {order.addressCheckReasons.map((reason) => (
+                          <li key={reason}>{reason}</li>
+                        ))}
+                      </ul>
+                    ) : null}
+                    {order.addressCheckSuggestion ? (
+                      <p className="mt-2 text-xs opacity-90">
+                        Suggestion: {order.addressCheckSuggestion}
+                      </p>
+                    ) : null}
+                    <p className="mt-2 text-xs opacity-80">
+                      Warning only — courier booking is not blocked.
+                    </p>
+                  </div>
+                ) : null}
                 <dl className="space-y-2 text-sm">
                   <div>
                     <dt className="text-[var(--muted)]">Address</dt>

@@ -52,6 +52,15 @@ export interface OrderDocument extends Document {
   runCourierPortalOrderId?: string;
   runCourierVendor?: string;
   runCourierVendorTitle?: string;
+  /** Gemini soft warning for courier delivery address quality. */
+  addressCheckStatus?: "ok" | "warning" | "bad" | "skipped" | "";
+  addressCheckMessage?: string;
+  addressCheckReasons?: string[];
+  addressCheckSuggestion?: string;
+  addressCheckCitySpellingIncorrect?: boolean;
+  addressCheckCorrectedCity?: string;
+  addressCheckAt?: Date | null;
+  addressCheckFingerprint?: string;
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -101,6 +110,14 @@ const orderSchema = new Schema(
     runCourierPortalOrderId: { type: String, default: "" },
     runCourierVendor: { type: String, default: "" },
     runCourierVendorTitle: { type: String, default: "" },
+    addressCheckStatus: { type: String, default: "" },
+    addressCheckMessage: { type: String, default: "" },
+    addressCheckReasons: { type: [String], default: [] },
+    addressCheckSuggestion: { type: String, default: "" },
+    addressCheckCitySpellingIncorrect: { type: Boolean, default: false },
+    addressCheckCorrectedCity: { type: String, default: "" },
+    addressCheckAt: { type: Date, default: null },
+    addressCheckFingerprint: { type: String, default: "" },
   },
   { timestamps: true },
 );
@@ -131,6 +148,14 @@ const extraPaths = {
   runCourierPortalOrderId: { type: String, default: "" },
   runCourierVendor: { type: String, default: "" },
   runCourierVendorTitle: { type: String, default: "" },
+  addressCheckStatus: { type: String, default: "" },
+  addressCheckMessage: { type: String, default: "" },
+  addressCheckReasons: { type: [String], default: [] },
+  addressCheckSuggestion: { type: String, default: "" },
+  addressCheckCitySpellingIncorrect: { type: Boolean, default: false },
+  addressCheckCorrectedCity: { type: String, default: "" },
+  addressCheckAt: { type: Date, default: null },
+  addressCheckFingerprint: { type: String, default: "" },
 };
 
 if (models.orders) {

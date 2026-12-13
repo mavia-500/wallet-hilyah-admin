@@ -1,4 +1,6 @@
 import dbConnect from "@/config/db";
+import { applyAddressCheckToOrder } from "@/lib/applyAddressCheck";
+import { addressCheckFingerprint } from "@/lib/geminiAddressCheck";
 import { parseOrderBody } from "@/lib/orderPayload";
 import Orders from "@/models/order";
 import { NextResponse } from "next/server";
@@ -20,13 +22,32 @@ export async function GET(_req: Request, context: RouteContext) {
 
     await dbConnect();
 
-    const order = await Orders.findOne({ orderId }).lean();
+    let order = await Orders.findOne({ orderId }).lean();
 
     if (!order) {
       return NextResponse.json(
         { message: "Order not found" },
         { status: 404 },
       );
+    }
+
+    if (!order.addressCheckAt) {
+      try {
+        const applied = await applyAddressCheckToOrder(
+          orderId,
+          {
+            fullName: order.fullName,
+            phone: order.phone,
+            address: order.address,
+            city: order.city,
+            province: order.province,
+          },
+          { force: true },
+        );
+        if (applied?.order) order = applied.order;
+      } catch (error) {
+        console.error("Address check on order fetch failed:", error);
+      }
     }
 
     return NextResponse.json({ order }, { status: 200 });
@@ -59,7 +80,7 @@ export async function PATCH(req: Request, context: RouteContext) {
 
     await dbConnect();
 
-    const order = await Orders.findOneAndUpdate(
+    let order = await Orders.findOneAndUpdate(
       { orderId },
       { $set: parsed.order },
       { new: true },
@@ -67,6 +88,32 @@ export async function PATCH(req: Request, context: RouteContext) {
 
     if (!order) {
       return NextResponse.json({ message: "Order not found" }, { status: 404 });
+    }
+
+    const fingerprint = addressCheckFingerprint({
+      fullName: order.fullName,
+      phone: order.phone,
+      address: order.address,
+      city: order.city,
+      province: order.province,
+    });
+    if (fingerprint !== String(order.addressCheckFingerprint || "")) {
+      try {
+        const applied = await applyAddressCheckToOrder(
+          orderId,
+          {
+            fullName: order.fullName,
+            phone: order.phone,
+            address: order.address,
+            city: order.city,
+            province: order.province,
+          },
+          { force: true },
+        );
+        if (applied?.order) order = applied.order;
+      } catch (error) {
+        console.error("Address check on order update failed:", error);
+      }
     }
 
     return NextResponse.json(
