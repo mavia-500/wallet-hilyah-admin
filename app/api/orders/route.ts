@@ -64,23 +64,25 @@ export async function POST(req: Request) {
       );
     }
 
-    let created =
+    let created: Record<string, unknown> =
       order.toObject && typeof order.toObject === "function"
-        ? order.toObject()
-        : order;
+        ? (order.toObject() as unknown as Record<string, unknown>)
+        : (order as unknown as Record<string, unknown>);
     try {
       const applied = await applyAddressCheckToOrder(
-        created.orderId,
+        String(created.orderId || ""),
         {
-          fullName: created.fullName,
-          phone: created.phone,
-          address: created.address,
-          city: created.city,
-          province: created.province,
+          fullName: String(created.fullName || ""),
+          phone: String(created.phone || ""),
+          address: String(created.address || ""),
+          city: String(created.city || ""),
+          province: String(created.province || ""),
         },
         { force: true },
       );
-      if (applied?.order) created = applied.order;
+      if (applied?.order) {
+        created = applied.order as unknown as Record<string, unknown>;
+      }
     } catch (error) {
       console.error("Address check on create failed:", error);
     }
