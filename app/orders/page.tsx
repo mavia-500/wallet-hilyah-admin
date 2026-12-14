@@ -131,6 +131,8 @@ function formatDate(value?: string) {
   });
 }
 
+
+// correctint the del;oyments
 function whatsappLabel(order: Order) {
   if (order.whatsappSent) return "WhatsApp sent";
   if (order.whatsappReason === "sending") return "Sending…";
