@@ -4,12 +4,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { jwtDecode } from "jwt-decode";
+import AdminNav from "@/components/AdminNav";
 import { downloadOrderImagesZip } from "@/lib/downloadOrderImages";
 import { downloadOrderInvoicesZip } from "@/lib/downloadOrderInvoices";
 import { orderItemImageSrc, uniqueOrderImages } from "@/lib/orderImage";
 
 type SortOption = "newest" | "oldest" | "price-high" | "price-low";
-type ConfirmationFilter = "all" | "pending" | "confirmed" | "cancelled";
+type ConfirmationStatus = "pending" | "confirmed" | "cancelled";
+type ConfirmationFilter = "all" | ConfirmationStatus;
 type VendorFilter = "all" | "sent" | "not_sent";
 type CourierTab = "all" | "not_sent" | "sent";
 type CourierTypeFilter = "all" | "run" | "tcs";
@@ -24,6 +26,12 @@ const SORT_OPTIONS: { value: SortOption; label: string }[] = [
 
 const CONFIRMATION_FILTERS: { value: ConfirmationFilter; label: string }[] = [
   { value: "all", label: "All statuses" },
+  { value: "pending", label: "Pending" },
+  { value: "confirmed", label: "Confirmed" },
+  { value: "cancelled", label: "Cancelled" },
+];
+
+const CONFIRMATION_OPTIONS: { value: ConfirmationStatus; label: string }[] = [
   { value: "pending", label: "Pending" },
   { value: "confirmed", label: "Confirmed" },
   { value: "cancelled", label: "Cancelled" },
@@ -256,6 +264,17 @@ function confirmationClass(status?: string) {
   return "text-[var(--warn)]";
 }
 
+function sameCalendarDay(a?: string | null, b?: string | null) {
+  if (!a || !b) return false;
+  const left = new Date(a);
+  const right = new Date(b);
+  return (
+    left.getFullYear() === right.getFullYear() &&
+    left.getMonth() === right.getMonth() &&
+    left.getDate() === right.getDate()
+  );
+}
+
 function timestamp(value?: string | null) {
   if (!value) return 0;
   const time = new Date(value).getTime();
@@ -275,17 +294,6 @@ function courierBookedTime(order: Order) {
     timestamp(order.runCourierBookedAt) ||
     timestamp(order.tcsBookedAt) ||
     orderTime(order)
-  );
-}
-
-function sameCalendarDay(a?: string | null, b?: string | null) {
-  if (!a || !b) return false;
-  const left = new Date(a);
-  const right = new Date(b);
-  return (
-    left.getFullYear() === right.getFullYear() &&
-    left.getMonth() === right.getMonth() &&
-    left.getDate() === right.getDate()
   );
 }
 
@@ -547,6 +555,7 @@ export default function OrdersPage() {
   const [invoiceNotice, setInvoiceNotice] = useState("");
   const [invoiceError, setInvoiceError] = useState("");
   const [vendorBusyId, setVendorBusyId] = useState("");
+  const [confirmBusyId, setConfirmBusyId] = useState("");
   const sendingRef = useRef(false);
   const cancelledRef = useRef(false);
 
@@ -1006,7 +1015,7 @@ export default function OrdersPage() {
   ) => {
     const sentToVendor = next === "sent";
     if (Boolean(order.sentToVendor) === sentToVendor) return;
-    if (vendorBusyId) return;
+    if (vendorBusyId || confirmBusyId) return;
 
     setVendorBusyId(order.orderId);
     setError("");
@@ -1042,6 +1051,52 @@ export default function OrdersPage() {
       setError("Could not reach the server");
     } finally {
       setVendorBusyId("");
+    }
+  };
+
+  const updateConfirmationStatus = async (
+    order: Order,
+    status: ConfirmationStatus,
+  ) => {
+    if ((order.confirmationStatus || "pending") === status) return;
+    if (confirmBusyId || vendorBusyId) return;
+
+    setConfirmBusyId(order.orderId);
+    setError("");
+    try {
+      const res = await fetch(
+        `/api/orders/${encodeURIComponent(order.orderId)}/confirmation`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ confirmationStatus: status }),
+        },
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.message || "Failed to update confirmation status");
+        return;
+      }
+      if (data.order) {
+        setOrders((current) =>
+          current.map((item) =>
+            item.orderId === order.orderId
+              ? {
+                  ...item,
+                  confirmationStatus:
+                    data.order.confirmationStatus || status,
+                  confirmationUpdatedAt:
+                    data.order.confirmationUpdatedAt || null,
+                }
+              : item,
+          ),
+        );
+      }
+    } catch (err) {
+      console.error(err);
+      setError("Could not reach the server");
+    } finally {
+      setConfirmBusyId("");
     }
   };
 
@@ -1102,33 +1157,11 @@ export default function OrdersPage() {
 
   return (
     <div className="min-h-screen p-6">
-      <div className="mx-auto mb-6 flex max-w-5xl flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-semibold">Hilyah Admin</h1>
-          <p className="text-sm text-[var(--muted)]">{adminEmail}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Link
-            href="/dashboard"
-            className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-sm hover:bg-[var(--surface-hover)]"
-          >
-            Products
-          </Link>
-          <Link
-            href="/orders"
-            className="rounded-lg border border-[var(--accent)] bg-[var(--accent-soft)] px-3 py-1.5 text-sm text-[var(--accent)]"
-          >
-            Orders
-          </Link>
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-sm hover:bg-[var(--surface-hover)]"
-          >
-            Log out
-          </button>
-        </div>
-      </div>
+      <AdminNav
+        email={adminEmail}
+        active="orders"
+        onLogout={handleLogout}
+      />
 
       <div className="mx-auto max-w-5xl space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
@@ -1605,35 +1638,66 @@ export default function OrdersPage() {
                 </Link>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--line)] px-4 py-2">
-                <label className="flex min-w-[12rem] flex-1 items-center gap-2 text-sm text-[var(--muted)] sm:flex-none">
-                  <span className="whitespace-nowrap">Vendor</span>
-                  <select
-                    value={order.sentToVendor ? "sent" : "not_sent"}
-                    disabled={
-                      vendorBusyId === order.orderId ||
-                      bulkBusy ||
-                      imageBusy ||
-                      invoiceBusy
-                    }
-                    onChange={(event) =>
-                      updateVendorStatus(
-                        order,
-                        event.target.value as "sent" | "not_sent",
-                      )
-                    }
-                    className={`rounded-md border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1 text-sm font-medium disabled:opacity-60 ${
-                      order.sentToVendor
-                        ? "text-[var(--success)]"
-                        : "text-[var(--warn)]"
-                    }`}
-                  >
-                    {VENDOR_OPTIONS.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
+                  <label className="flex min-w-[11rem] items-center gap-2 text-sm text-[var(--muted)]">
+                    <span className="whitespace-nowrap">Confirmation</span>
+                    <select
+                      value={order.confirmationStatus || "pending"}
+                      disabled={
+                        confirmBusyId === order.orderId ||
+                        vendorBusyId === order.orderId ||
+                        bulkBusy ||
+                        imageBusy ||
+                        invoiceBusy
+                      }
+                      onChange={(event) =>
+                        updateConfirmationStatus(
+                          order,
+                          event.target.value as ConfirmationStatus,
+                        )
+                      }
+                      className={`rounded-md border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1 text-sm font-medium disabled:opacity-60 ${confirmationClass(
+                        order.confirmationStatus,
+                      )}`}
+                    >
+                      {CONFIRMATION_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="flex min-w-[12rem] items-center gap-2 text-sm text-[var(--muted)]">
+                    <span className="whitespace-nowrap">Vendor</span>
+                    <select
+                      value={order.sentToVendor ? "sent" : "not_sent"}
+                      disabled={
+                        vendorBusyId === order.orderId ||
+                        confirmBusyId === order.orderId ||
+                        bulkBusy ||
+                        imageBusy ||
+                        invoiceBusy
+                      }
+                      onChange={(event) =>
+                        updateVendorStatus(
+                          order,
+                          event.target.value as "sent" | "not_sent",
+                        )
+                      }
+                      className={`rounded-md border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1 text-sm font-medium disabled:opacity-60 ${
+                        order.sentToVendor
+                          ? "text-[var(--success)]"
+                          : "text-[var(--warn)]"
+                      }`}
+                    >
+                      {VENDOR_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
                 <div className="flex flex-wrap justify-end gap-2">
                   {order.runCourierInvoiceLink ? (
                     <a

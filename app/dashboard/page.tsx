@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { jwtDecode } from "jwt-decode";
+import AdminNav from "@/components/AdminNav";
 
 interface DecodedToken {
   id: string;
@@ -146,33 +146,12 @@ export default function AdminDashboard() {
 
   return (
     <div className="min-h-screen p-6">
-      <div className="mx-auto mb-6 flex max-w-md flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-semibold">Hilyah Admin</h1>
-          <p className="text-sm text-[var(--muted)]">{adminEmail}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Link
-            href="/dashboard"
-            className="rounded-lg border border-[var(--accent)] bg-[var(--accent-soft)] px-3 py-1.5 text-sm text-[var(--accent)]"
-          >
-            Products
-          </Link>
-          <Link
-            href="/orders"
-            className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-sm hover:bg-[var(--surface-hover)]"
-          >
-            Orders
-          </Link>
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-sm hover:bg-[var(--surface-hover)]"
-          >
-            Log out
-          </button>
-        </div>
-      </div>
+      <AdminNav
+        email={adminEmail}
+        active="products"
+        onLogout={handleLogout}
+        maxWidthClassName="max-w-md"
+      />
 
       <form
         onSubmit={handleSubmit}
