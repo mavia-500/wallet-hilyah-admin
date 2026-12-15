@@ -42,14 +42,18 @@ interface Order {
   whatsappReason?: string;
   whatsappMessage?: string;
   whatsappSentAt?: string | null;
+  whatsappAttempts?: number;
   whatsappReply?: string;
   whatsappRepliedAt?: string | null;
   trackingWhatsAppSent?: boolean;
   trackingWhatsAppReason?: string;
   trackingWhatsAppMessage?: string;
   trackingWhatsAppSentAt?: string | null;
+  trackingWhatsAppAttempts?: number;
   confirmationStatus?: "pending" | "confirmed" | "cancelled";
   confirmationUpdatedAt?: string | null;
+  sentToVendor?: boolean;
+  sentToVendorAt?: string | null;
   tcsConsignmentNo?: string;
   tcsBookedAt?: string | null;
   tcsStatus?: string;
@@ -79,6 +83,7 @@ interface RunCourierVendor {
 }
 
 type ConfirmationStatus = "pending" | "confirmed" | "cancelled";
+type VendorStatus = "sent" | "not_sent";
 
 const CONFIRMATION_OPTIONS: {
   value: ConfirmationStatus;
@@ -87,6 +92,11 @@ const CONFIRMATION_OPTIONS: {
   { value: "pending", label: "Pending" },
   { value: "confirmed", label: "Confirmed" },
   { value: "cancelled", label: "Cancelled" },
+];
+
+const VENDOR_OPTIONS: { value: VendorStatus; label: string }[] = [
+  { value: "not_sent", label: "Not sent to vendor" },
+  { value: "sent", label: "Sent to vendor" },
 ];
 
 function confirmationClass(status?: string) {
@@ -200,6 +210,7 @@ export default function OrderDetailPage() {
   const [waNotice, setWaNotice] = useState("");
   const [waError, setWaError] = useState("");
   const [confirmBusy, setConfirmBusy] = useState(false);
+  const [vendorBusy, setVendorBusy] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<OrderDraft | null>(null);
   const [saving, setSaving] = useState(false);
@@ -476,6 +487,43 @@ export default function OrderDetailPage() {
       setActionError("Could not reach the server");
     } finally {
       setConfirmBusy(false);
+    }
+  };
+
+  const updateVendorStatus = async (status: VendorStatus) => {
+    if (!order || vendorBusy) return;
+    const sentToVendor = status === "sent";
+    if (Boolean(order.sentToVendor) === sentToVendor) return;
+
+    setVendorBusy(true);
+    setActionError("");
+    setNotice("");
+    try {
+      const res = await fetch(
+        `/api/orders/${encodeURIComponent(order.orderId)}/vendor`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sentToVendor }),
+        },
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        setActionError(data.message || "Failed to update vendor status");
+        return;
+      }
+      if (data.order) setOrder(data.order);
+      setNotice(
+        data.message ||
+          (sentToVendor
+            ? "Marked as sent to vendor."
+            : "Marked as not sent to vendor."),
+      );
+    } catch (err) {
+      console.error(err);
+      setActionError("Could not reach the server");
+    } finally {
+      setVendorBusy(false);
     }
   };
 
@@ -850,12 +898,37 @@ export default function OrderDetailPage() {
                   ))}
                 </select>
               </label>
+              <label className="min-w-[12rem] flex-1 text-sm">
+                <span className="mb-1 block font-medium text-[var(--ink-soft)]">
+                  Vendor
+                </span>
+                <select
+                  value={order.sentToVendor ? "sent" : "not_sent"}
+                  disabled={vendorBusy || editing}
+                  onChange={(event) =>
+                    updateVendorStatus(event.target.value as VendorStatus)
+                  }
+                  className={`w-full rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-2 text-sm font-medium disabled:opacity-60 ${
+                    order.sentToVendor
+                      ? "text-[var(--success)]"
+                      : "text-[var(--warn)]"
+                  }`}
+                >
+                  {VENDOR_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <p className="pb-2 text-xs text-[var(--muted)]">
-                {confirmBusy
+                {confirmBusy || vendorBusy
                   ? "Saving…"
-                  : order.confirmationUpdatedAt
-                    ? `Updated ${formatDate(order.confirmationUpdatedAt)}`
-                    : "Set after customer replies on WhatsApp"}
+                  : order.sentToVendorAt
+                    ? `Vendor updated ${formatDate(order.sentToVendorAt)}`
+                    : order.confirmationUpdatedAt
+                      ? `Confirmation updated ${formatDate(order.confirmationUpdatedAt)}`
+                      : "Set after customer replies on WhatsApp"}
               </p>
             </div>
             {order.whatsappReply ? (
@@ -1351,7 +1424,13 @@ export default function OrderDetailPage() {
                   <dd className="font-medium">
                     {order.whatsappSent
                       ? `Sent (${formatDate(order.whatsappSentAt)})`
-                      : order.whatsappReason || "Not sent"}
+                      : order.whatsappReason
+                        ? `${order.whatsappReason}${
+                            Number(order.whatsappAttempts || 0) > 0
+                              ? ` · try ${order.whatsappAttempts}/3`
+                              : ""
+                          }`
+                        : "Not sent"}
                   </dd>
                 </div>
                 <div>
@@ -1359,7 +1438,13 @@ export default function OrderDetailPage() {
                   <dd className="font-medium">
                     {order.trackingWhatsAppSent
                       ? `Sent (${formatDate(order.trackingWhatsAppSentAt)})`
-                      : order.trackingWhatsAppReason || "Not queued"}
+                      : order.trackingWhatsAppReason
+                        ? `${order.trackingWhatsAppReason}${
+                            Number(order.trackingWhatsAppAttempts || 0) > 0
+                              ? ` · try ${order.trackingWhatsAppAttempts}/3`
+                              : ""
+                          }`
+                        : "Not queued"}
                   </dd>
                 </div>
                 <div>

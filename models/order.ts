@@ -40,6 +40,9 @@ export interface OrderDocument extends Document {
   trackingWhatsAppAttempts?: number;
   confirmationStatus?: "pending" | "confirmed" | "cancelled";
   confirmationUpdatedAt?: Date | null;
+  /** Manual flag: order details sent to product vendor/supplier. */
+  sentToVendor?: boolean;
+  sentToVendorAt?: Date | null;
   tcsConsignmentNo?: string;
   tcsBookedAt?: Date | null;
   tcsStatus?: string;
@@ -98,6 +101,8 @@ const orderSchema = new Schema(
       default: "pending",
     },
     confirmationUpdatedAt: { type: Date, default: null },
+    sentToVendor: { type: Boolean, default: false },
+    sentToVendorAt: { type: Date, default: null },
     tcsConsignmentNo: { type: String, default: "" },
     tcsBookedAt: { type: Date, default: null },
     tcsStatus: { type: String, default: "" },
@@ -136,6 +141,8 @@ const extraPaths = {
     default: "pending",
   },
   confirmationUpdatedAt: { type: Date, default: null },
+  sentToVendor: { type: Boolean, default: false },
+  sentToVendorAt: { type: Date, default: null },
   tcsConsignmentNo: { type: String, default: "" },
   tcsBookedAt: { type: Date, default: null },
   tcsStatus: { type: String, default: "" },

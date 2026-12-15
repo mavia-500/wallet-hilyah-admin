@@ -45,12 +45,25 @@ export async function applyAddressCheckToOrder(
   return { result, order, fields };
 }
 
+/** Wait before retrying a Gemini "skipped" check so cron does not hammer failures. */
+const SKIPPED_RETRY_COOLDOWN_MS = 20 * 60 * 1000;
+
 export async function checkUncheckedOrders(limit = 5) {
+  const skippedRetryBefore = new Date(Date.now() - SKIPPED_RETRY_COOLDOWN_MS);
+
   const pending = await Orders.find({
     $or: [
       { addressCheckAt: null },
       { addressCheckAt: { $exists: false } },
       { addressCheckStatus: { $in: ["", null] } },
+      {
+        addressCheckStatus: "skipped",
+        $or: [
+          { addressCheckAt: null },
+          { addressCheckAt: { $exists: false } },
+          { addressCheckAt: { $lte: skippedRetryBefore } },
+        ],
+      },
     ],
   })
     .sort({ createdAt: -1 })

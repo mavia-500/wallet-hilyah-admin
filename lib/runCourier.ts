@@ -445,7 +445,14 @@ function buildPayload(
     order_date: orderDate(),
     collection_amount: moneyAmount(order.total),
     product_description: clip(plain(productDescription) || "Order items", 500),
-    special_instruction: clip(plain(order.notes?.trim() || ""), 500),
+    special_instruction: clip(
+      plain(
+        ["Allow to open", order.notes?.trim()]
+          .filter(Boolean)
+          .join(" | "),
+      ),
+      500,
+    ),
     order_id: clip(plain(order.orderId).replace(/\s+/g, "") || order.orderId, 50),
     api_vendor: clip(order.apiVendor, 50),
   };

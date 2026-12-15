@@ -46,6 +46,7 @@ export async function POST(req: Request) {
           whatsappAttempts: 0,
           confirmationStatus: "confirmed",
           confirmationUpdatedAt: new Date(),
+          whatsappConfirmation: "confirmed",
         });
         break;
       } catch (error) {

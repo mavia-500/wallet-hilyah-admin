@@ -10,6 +10,10 @@ import { orderItemImageSrc, uniqueOrderImages } from "@/lib/orderImage";
 
 type SortOption = "newest" | "oldest" | "price-high" | "price-low";
 type ConfirmationFilter = "all" | "pending" | "confirmed" | "cancelled";
+type VendorFilter = "all" | "sent" | "not_sent";
+type CourierTab = "all" | "not_sent" | "sent";
+type CourierTypeFilter = "all" | "run" | "tcs";
+type TrackingFilter = "all" | "sent" | "pending";
 
 const SORT_OPTIONS: { value: SortOption; label: string }[] = [
   { value: "newest", label: "Newest first" },
@@ -23,6 +27,29 @@ const CONFIRMATION_FILTERS: { value: ConfirmationFilter; label: string }[] = [
   { value: "pending", label: "Pending" },
   { value: "confirmed", label: "Confirmed" },
   { value: "cancelled", label: "Cancelled" },
+];
+
+const VENDOR_FILTERS: { value: VendorFilter; label: string }[] = [
+  { value: "all", label: "All vendor statuses" },
+  { value: "sent", label: "Sent to vendor" },
+  { value: "not_sent", label: "Not sent to vendor" },
+];
+
+const VENDOR_OPTIONS: { value: "sent" | "not_sent"; label: string }[] = [
+  { value: "not_sent", label: "Not sent to vendor" },
+  { value: "sent", label: "Sent to vendor" },
+];
+
+const COURIER_TYPE_FILTERS: { value: CourierTypeFilter; label: string }[] = [
+  { value: "all", label: "All couriers" },
+  { value: "run", label: "Run Courier" },
+  { value: "tcs", label: "TCS" },
+];
+
+const TRACKING_FILTERS: { value: TrackingFilter; label: string }[] = [
+  { value: "all", label: "All tracking WA" },
+  { value: "sent", label: "Tracking sent" },
+  { value: "pending", label: "Tracking pending" },
 ];
 
 interface DecodedToken {
@@ -59,10 +86,14 @@ interface Order {
   emailed: boolean;
   whatsappSent?: boolean;
   whatsappReason?: string;
+  whatsappAttempts?: number;
   trackingWhatsAppSent?: boolean;
   trackingWhatsAppReason?: string;
+  trackingWhatsAppAttempts?: number;
   confirmationStatus?: "pending" | "confirmed" | "cancelled";
   confirmationUpdatedAt?: string | null;
+  sentToVendor?: boolean;
+  sentToVendorAt?: string | null;
   tcsConsignmentNo?: string;
   tcsBookedAt?: string | null;
   runCourierConsignmentNo?: string;
@@ -120,7 +151,44 @@ function addressCheckBannerClass(status?: string) {
   if (status === "ok") {
     return "border-[var(--success)] bg-[var(--success-soft)] text-[var(--success)]";
   }
+  if (status === "skipped") {
+    return "border-[var(--warn)] bg-[var(--warn-soft)] text-[var(--warn)]";
+  }
   return "border-[var(--line)] bg-[var(--surface-hover)] text-[var(--muted)]";
+}
+
+function addressCheckLabel(order: Order) {
+  const status = String(order.addressCheckStatus || "").trim();
+  if (!status) return "Address: pending check";
+
+  const title =
+    status === "ok"
+      ? "good"
+      : status === "skipped"
+        ? "skipped"
+        : status === "warning"
+          ? "warning"
+          : status === "bad"
+            ? "bad"
+            : status;
+
+  const spelling = order.addressCheckCitySpellingIncorrect
+    ? `City spelling is incorrect${
+        order.addressCheckCorrectedCity
+          ? ` — use "${order.addressCheckCorrectedCity}"`
+          : ""
+      }. `
+    : "";
+
+  const message =
+    order.addressCheckMessage ||
+    (status === "ok"
+      ? "Looks usable for courier."
+      : status === "skipped"
+        ? "Check was skipped; will retry later if needed."
+        : "Review before sending to courier.");
+
+  return `Address ${title}: ${spelling}${message}`;
 }
 
 function formatDate(value?: string) {
@@ -132,13 +200,26 @@ function formatDate(value?: string) {
 }
 
 
-// correctint the del;oyments
+const WA_MAX_ATTEMPTS = 3;
+
+function whatsappAttemptsLabel(attempts?: number) {
+  const count = Math.max(0, Number(attempts || 0));
+  if (count < 1) return "";
+  return ` · try ${count}/${WA_MAX_ATTEMPTS}`;
+}
+
 function whatsappLabel(order: Order) {
   if (order.whatsappSent) return "WhatsApp sent";
-  if (order.whatsappReason === "sending") return "Sending…";
+  if (order.whatsappReason === "sending") {
+    return `Sending…${whatsappAttemptsLabel(order.whatsappAttempts)}`;
+  }
   if (order.whatsappReason === "invalid_phone") return "Invalid phone";
   if (order.whatsappReason && order.whatsappReason !== "not_attempted") {
-    return `WA failed: ${order.whatsappReason}`;
+    return `WA failed: ${order.whatsappReason}${whatsappAttemptsLabel(order.whatsappAttempts)}`;
+  }
+  // Manual / already-confirmed orders are not queued for confirmation WhatsApp.
+  if ((order.confirmationStatus || "pending") !== "pending") {
+    return "Confirmation WA skipped";
   }
   return "WhatsApp pending";
 }
@@ -146,7 +227,7 @@ function whatsappLabel(order: Order) {
 function trackingWhatsAppLabel(order: Order) {
   if (order.trackingWhatsAppSent) return "Tracking WhatsApp sent";
   if (order.trackingWhatsAppReason === "sending") {
-    return "Tracking WhatsApp sending…";
+    return `Tracking WhatsApp sending…${whatsappAttemptsLabel(order.trackingWhatsAppAttempts)}`;
   }
   if (order.trackingWhatsAppReason === "invalid_phone") {
     return "Tracking WhatsApp: invalid phone";
@@ -158,7 +239,7 @@ function trackingWhatsAppLabel(order: Order) {
     order.trackingWhatsAppReason &&
     order.trackingWhatsAppReason !== "not_attempted"
   ) {
-    return `Tracking WA failed: ${order.trackingWhatsAppReason}`;
+    return `Tracking WA failed: ${order.trackingWhatsAppReason}${whatsappAttemptsLabel(order.trackingWhatsAppAttempts)}`;
   }
   return "";
 }
@@ -183,6 +264,18 @@ function timestamp(value?: string | null) {
 
 function orderTime(order: Order) {
   return timestamp(order.createdAt);
+}
+
+function isSentToCourier(order: Order) {
+  return Boolean(order.runCourierConsignmentNo || order.tcsConsignmentNo);
+}
+
+function courierBookedTime(order: Order) {
+  return (
+    timestamp(order.runCourierBookedAt) ||
+    timestamp(order.tcsBookedAt) ||
+    orderTime(order)
+  );
 }
 
 function sameCalendarDay(a?: string | null, b?: string | null) {
@@ -285,9 +378,17 @@ function matchesSearch(order: Order, query: string) {
   return false;
 }
 
-function filterOrders(
+function matchesVendorFilter(order: Order, vendorFilter: VendorFilter) {
+  if (vendorFilter === "all") return true;
+  const sent = Boolean(order.sentToVendor);
+  if (vendorFilter === "sent") return sent;
+  return !sent;
+}
+
+function filterNotSentOrders(
   orders: Order[],
   confirmationFilter: ConfirmationFilter,
+  vendorFilter: VendorFilter,
   dateFrom: string,
   dateTo: string,
   search: string,
@@ -302,9 +403,104 @@ function filterOrders(
       return false;
     }
 
+    if (!matchesVendorFilter(order, vendorFilter)) return false;
     if (!matchesSearch(order, search)) return false;
 
     if (!hasDateFilter) return true;
+
+    return (
+      inDateRange(orderTime(order), fromMs, toMs) ||
+      inDateRange(timestamp(order.confirmationUpdatedAt), fromMs, toMs)
+    );
+  });
+}
+
+function filterSentOrders(
+  orders: Order[],
+  courierTypeFilter: CourierTypeFilter,
+  trackingFilter: TrackingFilter,
+  vendorFilter: VendorFilter,
+  dateFrom: string,
+  dateTo: string,
+  search: string,
+) {
+  const fromMs = dayStartMs(dateFrom);
+  const toMs = dayEndMs(dateTo);
+  const hasDateFilter = fromMs != null || toMs != null;
+
+  return orders.filter((order) => {
+    if (courierTypeFilter === "run" && !order.runCourierConsignmentNo) {
+      return false;
+    }
+    if (courierTypeFilter === "tcs" && !order.tcsConsignmentNo) {
+      return false;
+    }
+
+    if (trackingFilter === "sent" && !order.trackingWhatsAppSent) {
+      return false;
+    }
+    if (trackingFilter === "pending" && order.trackingWhatsAppSent) {
+      return false;
+    }
+
+    if (!matchesVendorFilter(order, vendorFilter)) return false;
+    if (!matchesSearch(order, search)) return false;
+
+    if (!hasDateFilter) return true;
+
+    return inDateRange(courierBookedTime(order), fromMs, toMs);
+  });
+}
+
+function filterAllOrders(
+  orders: Order[],
+  confirmationFilter: ConfirmationFilter,
+  courierTypeFilter: CourierTypeFilter,
+  trackingFilter: TrackingFilter,
+  vendorFilter: VendorFilter,
+  dateFrom: string,
+  dateTo: string,
+  search: string,
+) {
+  const fromMs = dayStartMs(dateFrom);
+  const toMs = dayEndMs(dateTo);
+  const hasDateFilter = fromMs != null || toMs != null;
+  const courierFiltersOn =
+    courierTypeFilter !== "all" || trackingFilter !== "all";
+
+  return orders.filter((order) => {
+    const sent = isSentToCourier(order);
+
+    if (confirmationFilter !== "all") {
+      if (sent) return false;
+      const status = order.confirmationStatus || "pending";
+      if (status !== confirmationFilter) return false;
+    }
+
+    if (courierFiltersOn) {
+      if (!sent) return false;
+      if (courierTypeFilter === "run" && !order.runCourierConsignmentNo) {
+        return false;
+      }
+      if (courierTypeFilter === "tcs" && !order.tcsConsignmentNo) {
+        return false;
+      }
+      if (trackingFilter === "sent" && !order.trackingWhatsAppSent) {
+        return false;
+      }
+      if (trackingFilter === "pending" && order.trackingWhatsAppSent) {
+        return false;
+      }
+    }
+
+    if (!matchesVendorFilter(order, vendorFilter)) return false;
+    if (!matchesSearch(order, search)) return false;
+
+    if (!hasDateFilter) return true;
+
+    if (sent) {
+      return inDateRange(courierBookedTime(order), fromMs, toMs);
+    }
 
     return (
       inDateRange(orderTime(order), fromMs, toMs) ||
@@ -327,8 +523,13 @@ export default function OrdersPage() {
   const [botConfigured, setBotConfigured] = useState(true);
   const [deletingId, setDeletingId] = useState("");
   const [sortBy, setSortBy] = useState<SortOption>("newest");
+  const [courierTab, setCourierTab] = useState<CourierTab>("not_sent");
   const [confirmationFilter, setConfirmationFilter] =
     useState<ConfirmationFilter>("all");
+  const [vendorFilter, setVendorFilter] = useState<VendorFilter>("all");
+  const [courierTypeFilter, setCourierTypeFilter] =
+    useState<CourierTypeFilter>("all");
+  const [trackingFilter, setTrackingFilter] = useState<TrackingFilter>("all");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [search, setSearch] = useState("");
@@ -345,13 +546,71 @@ export default function OrdersPage() {
   const [invoiceBusy, setInvoiceBusy] = useState(false);
   const [invoiceNotice, setInvoiceNotice] = useState("");
   const [invoiceError, setInvoiceError] = useState("");
+  const [vendorBusyId, setVendorBusyId] = useState("");
   const sendingRef = useRef(false);
   const cancelledRef = useRef(false);
 
-  const filteredOrders = useMemo(
-    () => filterOrders(orders, confirmationFilter, dateFrom, dateTo, search),
-    [orders, confirmationFilter, dateFrom, dateTo, search],
+  const notSentOrders = useMemo(
+    () => orders.filter((order) => !isSentToCourier(order)),
+    [orders],
   );
+  const sentOrders = useMemo(
+    () => orders.filter((order) => isSentToCourier(order)),
+    [orders],
+  );
+
+  const tabOrders =
+    courierTab === "sent"
+      ? sentOrders
+      : courierTab === "not_sent"
+        ? notSentOrders
+        : orders;
+
+  const filteredOrders = useMemo(() => {
+    if (courierTab === "sent") {
+      return filterSentOrders(
+        sentOrders,
+        courierTypeFilter,
+        trackingFilter,
+        vendorFilter,
+        dateFrom,
+        dateTo,
+        search,
+      );
+    }
+    if (courierTab === "all") {
+      return filterAllOrders(
+        orders,
+        confirmationFilter,
+        courierTypeFilter,
+        trackingFilter,
+        vendorFilter,
+        dateFrom,
+        dateTo,
+        search,
+      );
+    }
+    return filterNotSentOrders(
+      notSentOrders,
+      confirmationFilter,
+      vendorFilter,
+      dateFrom,
+      dateTo,
+      search,
+    );
+  }, [
+    courierTab,
+    orders,
+    notSentOrders,
+    sentOrders,
+    confirmationFilter,
+    vendorFilter,
+    courierTypeFilter,
+    trackingFilter,
+    dateFrom,
+    dateTo,
+    search,
+  ]);
 
   const sortedOrders = useMemo(
     () => sortOrders(filteredOrders, sortBy),
@@ -378,7 +637,10 @@ export default function OrdersPage() {
   );
 
   const bookableOrders = useMemo(
-    () => sortedOrders.filter((order) => !order.runCourierConsignmentNo),
+    () =>
+      sortedOrders.filter(
+        (order) => !order.runCourierConsignmentNo && !order.tcsConsignmentNo,
+      ),
     [sortedOrders],
   );
 
@@ -387,16 +649,32 @@ export default function OrdersPage() {
     bookableOrders.every((order) => selectedIds.includes(order.orderId));
 
   const filtersActive =
-    confirmationFilter !== "all" ||
+    Boolean(search.trim()) ||
     Boolean(dateFrom) ||
     Boolean(dateTo) ||
-    Boolean(search.trim());
+    vendorFilter !== "all" ||
+    (courierTab === "not_sent"
+      ? confirmationFilter !== "all"
+      : courierTab === "sent"
+        ? courierTypeFilter !== "all" || trackingFilter !== "all"
+        : confirmationFilter !== "all" ||
+          courierTypeFilter !== "all" ||
+          trackingFilter !== "all");
 
   const clearFilters = () => {
     setConfirmationFilter("all");
+    setVendorFilter("all");
+    setCourierTypeFilter("all");
+    setTrackingFilter("all");
     setDateFrom("");
     setDateTo("");
     setSearch("");
+  };
+
+  const switchCourierTab = (tab: CourierTab) => {
+    if (tab === courierTab) return;
+    setCourierTab(tab);
+    setSelectedIds([]);
   };
 
   useEffect(() => {
@@ -722,6 +1000,51 @@ export default function OrdersPage() {
     }
   };
 
+  const updateVendorStatus = async (
+    order: Order,
+    next: "sent" | "not_sent",
+  ) => {
+    const sentToVendor = next === "sent";
+    if (Boolean(order.sentToVendor) === sentToVendor) return;
+    if (vendorBusyId) return;
+
+    setVendorBusyId(order.orderId);
+    setError("");
+    try {
+      const res = await fetch(
+        `/api/orders/${encodeURIComponent(order.orderId)}/vendor`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sentToVendor }),
+        },
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.message || "Failed to update vendor status");
+        return;
+      }
+      if (data.order) {
+        setOrders((current) =>
+          current.map((item) =>
+            item.orderId === order.orderId
+              ? {
+                  ...item,
+                  sentToVendor: Boolean(data.order.sentToVendor),
+                  sentToVendorAt: data.order.sentToVendorAt || null,
+                }
+              : item,
+          ),
+        );
+      }
+    } catch (err) {
+      console.error(err);
+      setError("Could not reach the server");
+    } finally {
+      setVendorBusyId("");
+    }
+  };
+
   const deleteOrder = async (order: Order) => {
     if (deletingId) return;
 
@@ -815,8 +1138,10 @@ export default function OrdersPage() {
               {fetching
                 ? "Loading received orders..."
                 : filtersActive
-                  ? `Showing ${sortedOrders.length} of ${orders.length} order${orders.length === 1 ? "" : "s"}`
-                  : `${orders.length} order${orders.length === 1 ? "" : "s"}`}
+                  ? `Showing ${sortedOrders.length} of ${tabOrders.length} in this tab`
+                  : `${tabOrders.length} order${
+                      tabOrders.length === 1 ? "" : "s"
+                    } in this tab`}
             </p>
           </div>
           <Link
@@ -825,6 +1150,42 @@ export default function OrdersPage() {
           >
             Create order
           </Link>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => switchCourierTab("all")}
+            className={`rounded-lg border px-3 py-1.5 text-sm font-medium transition ${
+              courierTab === "all"
+                ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                : "border-[var(--line)] bg-[var(--surface)] text-[var(--ink-soft)] hover:bg-[var(--surface-hover)]"
+            }`}
+          >
+            All orders ({orders.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => switchCourierTab("not_sent")}
+            className={`rounded-lg border px-3 py-1.5 text-sm font-medium transition ${
+              courierTab === "not_sent"
+                ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                : "border-[var(--line)] bg-[var(--surface)] text-[var(--ink-soft)] hover:bg-[var(--surface-hover)]"
+            }`}
+          >
+            Not sent to courier ({notSentOrders.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => switchCourierTab("sent")}
+            className={`rounded-lg border px-3 py-1.5 text-sm font-medium transition ${
+              courierTab === "sent"
+                ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                : "border-[var(--line)] bg-[var(--surface)] text-[var(--ink-soft)] hover:bg-[var(--surface-hover)]"
+            }`}
+          >
+            Sent to courier ({sentOrders.length})
+          </button>
         </div>
 
         <div className="flex flex-wrap items-end gap-3 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-4 shadow-sm">
@@ -839,21 +1200,79 @@ export default function OrdersPage() {
             />
           </label>
           <label className="flex flex-col gap-1 text-sm text-[var(--muted)]">
-            <span>Confirmation</span>
+            <span>Send to vendor</span>
             <select
-              value={confirmationFilter}
+              value={vendorFilter}
               onChange={(event) =>
-                setConfirmationFilter(event.target.value as ConfirmationFilter)
+                setVendorFilter(event.target.value as VendorFilter)
               }
               className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-sm text-[var(--ink)]"
             >
-              {CONFIRMATION_FILTERS.map((option) => (
+              {VENDOR_FILTERS.map((option) => (
                 <option key={option.value} value={option.value}>
                   {option.label}
                 </option>
               ))}
             </select>
           </label>
+          {courierTab !== "sent" ? (
+            <label className="flex flex-col gap-1 text-sm text-[var(--muted)]">
+              <span>Confirmation</span>
+              <select
+                value={confirmationFilter}
+                onChange={(event) =>
+                  setConfirmationFilter(
+                    event.target.value as ConfirmationFilter,
+                  )
+                }
+                className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-sm text-[var(--ink)]"
+              >
+                {CONFIRMATION_FILTERS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          {courierTab !== "not_sent" ? (
+            <>
+              <label className="flex flex-col gap-1 text-sm text-[var(--muted)]">
+                <span>Courier</span>
+                <select
+                  value={courierTypeFilter}
+                  onChange={(event) =>
+                    setCourierTypeFilter(
+                      event.target.value as CourierTypeFilter,
+                    )
+                  }
+                  className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-sm text-[var(--ink)]"
+                >
+                  {COURIER_TYPE_FILTERS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-sm text-[var(--muted)]">
+                <span>Tracking WhatsApp</span>
+                <select
+                  value={trackingFilter}
+                  onChange={(event) =>
+                    setTrackingFilter(event.target.value as TrackingFilter)
+                  }
+                  className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-sm text-[var(--ink)]"
+                >
+                  {TRACKING_FILTERS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
+          ) : null}
           <label className="flex flex-col gap-1 text-sm text-[var(--muted)]">
             <span>From date</span>
             <input
@@ -874,8 +1293,11 @@ export default function OrdersPage() {
             />
           </label>
           <p className="w-full text-xs text-[var(--muted)]">
-            Includes the day the order was placed and the day its confirmation
-            status changed.
+            {courierTab === "sent"
+              ? "Filters by courier booking date (falls back to order date if missing)."
+              : courierTab === "not_sent"
+                ? "Includes the day the order was placed and the day its confirmation status changed."
+                : "Date matches order/confirmation date or courier booking date."}
           </p>
           <label className="flex flex-col gap-1 text-sm text-[var(--muted)]">
             <span>Sort by</span>
@@ -958,7 +1380,7 @@ export default function OrdersPage() {
 
         {sortedOrders.length > 0 ? (
           <div className="flex flex-wrap items-end gap-3 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-4 shadow-sm">
-            {bookableOrders.length > 0 ? (
+            {courierTab !== "sent" && bookableOrders.length > 0 ? (
               <label className="flex items-center gap-2 text-sm text-[var(--ink-soft)]">
                 <input
                   type="checkbox"
@@ -973,7 +1395,7 @@ export default function OrdersPage() {
                 </span>
               </label>
             ) : null}
-            {bookableOrders.length > 0 ? (
+            {courierTab !== "sent" && bookableOrders.length > 0 ? (
               <label className="flex min-w-[12rem] flex-col gap-1 text-sm text-[var(--muted)]">
                 <span>Run Courier vendor</span>
                 <select
@@ -994,7 +1416,7 @@ export default function OrdersPage() {
                 </select>
               </label>
             ) : null}
-            {bookableOrders.length > 0 ? (
+            {courierTab !== "sent" && bookableOrders.length > 0 ? (
               <button
                 type="button"
                 onClick={bulkBookRunCourier}
@@ -1060,7 +1482,20 @@ export default function OrdersPage() {
           </div>
         ) : null}
 
-        {!fetching && !error && orders.length > 0 && sortedOrders.length === 0 ? (
+        {!fetching && !error && orders.length > 0 && tabOrders.length === 0 ? (
+          <div className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-8 text-center text-sm text-[var(--muted)] shadow-sm">
+            {courierTab === "sent"
+              ? "No orders have been sent to courier yet."
+              : courierTab === "not_sent"
+                ? "No orders waiting to be sent to courier."
+                : "No orders yet."}
+          </div>
+        ) : null}
+
+        {!fetching &&
+        !error &&
+        tabOrders.length > 0 &&
+        sortedOrders.length === 0 ? (
           <div className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-8 text-center text-sm text-[var(--muted)] shadow-sm">
             No orders match these filters.
           </div>
@@ -1079,7 +1514,7 @@ export default function OrdersPage() {
                   checked={selectedIds.includes(order.orderId)}
                   disabled={bulkBusy || imageBusy || invoiceBusy}
                   title={
-                    order.runCourierConsignmentNo
+                    isSentToCourier(order)
                       ? "Select for invoice / image download"
                       : "Select for booking, invoices, or images"
                   }
@@ -1103,25 +1538,13 @@ export default function OrdersPage() {
                       {order.orderId}
                     </p>
                     <ItemPhotos items={order.items} />
-                    {order.addressCheckStatus === "warning" ||
-                    order.addressCheckStatus === "bad" ? (
-                      <p
-                        className={`rounded-md border px-2.5 py-1 text-xs ${addressCheckBannerClass(
-                          order.addressCheckStatus,
-                        )}`}
-                      >
-                        Address {order.addressCheckStatus}:{" "}
-                        {order.addressCheckCitySpellingIncorrect
-                          ? `City spelling is incorrect${
-                              order.addressCheckCorrectedCity
-                                ? ` — use "${order.addressCheckCorrectedCity}"`
-                                : ""
-                            }. `
-                          : ""}
-                        {order.addressCheckMessage ||
-                          "Review before sending to courier."}
-                      </p>
-                    ) : null}
+                    <p
+                      className={`rounded-md border px-2.5 py-1 text-xs ${addressCheckBannerClass(
+                        order.addressCheckStatus,
+                      )}`}
+                    >
+                      {addressCheckLabel(order)}
+                    </p>
                     <p
                       className={`text-xs font-medium ${confirmationClass(order.confirmationStatus)}`}
                     >
@@ -1181,31 +1604,62 @@ export default function OrdersPage() {
                 </div>
                 </Link>
               </div>
-              <div className="flex justify-end gap-2 border-t border-[var(--line)] px-4 py-2">
-                {order.runCourierInvoiceLink ? (
-                  <a
-                    href={order.runCourierInvoiceLink}
-                    target="_blank"
-                    rel="noopener noreferrer"
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--line)] px-4 py-2">
+                <label className="flex min-w-[12rem] flex-1 items-center gap-2 text-sm text-[var(--muted)] sm:flex-none">
+                  <span className="whitespace-nowrap">Vendor</span>
+                  <select
+                    value={order.sentToVendor ? "sent" : "not_sent"}
+                    disabled={
+                      vendorBusyId === order.orderId ||
+                      bulkBusy ||
+                      imageBusy ||
+                      invoiceBusy
+                    }
+                    onChange={(event) =>
+                      updateVendorStatus(
+                        order,
+                        event.target.value as "sent" | "not_sent",
+                      )
+                    }
+                    className={`rounded-md border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1 text-sm font-medium disabled:opacity-60 ${
+                      order.sentToVendor
+                        ? "text-[var(--success)]"
+                        : "text-[var(--warn)]"
+                    }`}
+                  >
+                    {VENDOR_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div className="flex flex-wrap justify-end gap-2">
+                  {order.runCourierInvoiceLink ? (
+                    <a
+                      href={order.runCourierInvoiceLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="rounded-md border border-[var(--line)] bg-[var(--surface)] px-3 py-1 text-sm hover:bg-[var(--surface-hover)]"
+                    >
+                      Invoice
+                    </a>
+                  ) : null}
+                  <Link
+                    href={`/orders/${order.orderId}?edit=1`}
                     className="rounded-md border border-[var(--line)] bg-[var(--surface)] px-3 py-1 text-sm hover:bg-[var(--surface-hover)]"
                   >
-                    Invoice
-                  </a>
-                ) : null}
-                <Link
-                  href={`/orders/${order.orderId}?edit=1`}
-                  className="rounded-md border border-[var(--line)] bg-[var(--surface)] px-3 py-1 text-sm hover:bg-[var(--surface-hover)]"
-                >
-                  Edit
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => deleteOrder(order)}
-                  disabled={deletingId === order.orderId}
-                  className="rounded-md border border-[var(--danger)] bg-[var(--surface)] px-3 py-1 text-sm text-[var(--danger)] hover:bg-[var(--danger-soft)] disabled:opacity-60"
-                >
-                  {deletingId === order.orderId ? "Deleting..." : "Delete"}
-                </button>
+                    Edit
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => deleteOrder(order)}
+                    disabled={deletingId === order.orderId}
+                    className="rounded-md border border-[var(--danger)] bg-[var(--surface)] px-3 py-1 text-sm text-[var(--danger)] hover:bg-[var(--danger-soft)] disabled:opacity-60"
+                  >
+                    {deletingId === order.orderId ? "Deleting..." : "Delete"}
+                  </button>
+                </div>
               </div>
             </article>
           ))}

@@ -15,7 +15,7 @@ async function readJson(res: Response) {
 
 /**
  * Scheduled jobs for admin (no browser needed):
- * - Gemini address checks for new/unchecked orders (max 2 — keep under bot 55s timeout)
+ * - Gemini address checks for new/unchecked orders, plus skipped retries after cooldown (max 2 — keep under bot 55s timeout)
  * - WhatsApp confirmation send-next (one)
  * - WhatsApp tracking send-next (one)
  *

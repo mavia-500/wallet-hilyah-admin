@@ -20,15 +20,31 @@ type OrderLean = {
   whatsappAttempts?: number;
 };
 
+/** Only auto-send confirmation WhatsApp for orders still awaiting confirmation.
+ * Manual orders are created as confirmed and must not get this message. */
+const awaitingConfirmationFilter = {
+  whatsappSent: { $ne: true },
+  whatsappReason: { $nin: ["sending", "invalid_phone"] },
+  $and: [
+    {
+      $or: [
+        { confirmationStatus: "pending" },
+        { confirmationStatus: { $exists: false } },
+        { confirmationStatus: null },
+        { confirmationStatus: "" },
+      ],
+    },
+    {
+      $or: [
+        { whatsappAttempts: { $exists: false } },
+        { whatsappAttempts: { $lt: MAX_ATTEMPTS } },
+      ],
+    },
+  ],
+};
+
 async function countPending() {
-  return Orders.countDocuments({
-    whatsappSent: { $ne: true },
-    whatsappReason: { $nin: ["sending", "invalid_phone"] },
-    $or: [
-      { whatsappAttempts: { $exists: false } },
-      { whatsappAttempts: { $lt: MAX_ATTEMPTS } },
-    ],
-  });
+  return Orders.countDocuments(awaitingConfirmationFilter);
 }
 
 export async function POST() {
@@ -49,15 +65,9 @@ export async function POST() {
     );
 
     // Claim one pending order so two admin tabs don't send the same message.
+    // Skips confirmed/cancelled (e.g. manual orders) so they never get auto confirmation WA.
     const claimed = (await Orders.findOneAndUpdate(
-      {
-        whatsappSent: { $ne: true },
-        whatsappReason: { $nin: ["sending", "invalid_phone"] },
-        $or: [
-          { whatsappAttempts: { $exists: false } },
-          { whatsappAttempts: { $lt: MAX_ATTEMPTS } },
-        ],
-      },
+      awaitingConfirmationFilter,
       {
         $set: { whatsappReason: "sending" },
         $inc: { whatsappAttempts: 1 },

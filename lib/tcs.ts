@@ -295,7 +295,12 @@ function buildPayload(order: TcsOrderInput, accesstoken: string) {
       .join(", ") || "Order items",
     200,
   );
-  const remarks = clip(order.notes?.trim() || `Order ${order.orderId}`, 500);
+  const remarks = clip(
+    ["Allow to open", order.notes?.trim() || `Order ${order.orderId}`]
+      .filter(Boolean)
+      .join(" | "),
+    500,
+  );
 
   return {
     accesstoken,
