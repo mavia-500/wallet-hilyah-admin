@@ -165,6 +165,24 @@ function addressCheckBannerClass(status?: string) {
   return "border-[var(--line)] bg-[var(--surface-hover)] text-[var(--muted)]";
 }
 
+function shortenAddressCheckMessage(raw: string) {
+  const message = String(raw || "").trim();
+  if (!message) return "";
+
+  const lower = message.toLowerCase();
+  if (
+    lower.includes("quota") ||
+    lower.includes("rate-limit") ||
+    lower.includes("rate limit") ||
+    lower.includes("exceeded your current")
+  ) {
+    return "Gemini quota exceeded — retry later.";
+  }
+
+  if (message.length <= 90) return message;
+  return `${message.slice(0, 87).trimEnd()}…`;
+}
+
 function addressCheckLabel(order: Order) {
   const status = String(order.addressCheckStatus || "").trim();
   if (!status) return "Address: pending check";
@@ -188,13 +206,15 @@ function addressCheckLabel(order: Order) {
       }. `
     : "";
 
-  const message =
-    order.addressCheckMessage ||
-    (status === "ok"
+  const fallback =
+    status === "ok"
       ? "Looks usable for courier."
       : status === "skipped"
         ? "Check was skipped; will retry later if needed."
-        : "Review before sending to courier.");
+        : "Review before sending to courier.";
+
+  const message =
+    shortenAddressCheckMessage(order.addressCheckMessage || "") || fallback;
 
   return `Address ${title}: ${spelling}${message}`;
 }
@@ -1572,9 +1592,14 @@ export default function OrdersPage() {
                     </p>
                     <ItemPhotos items={order.items} />
                     <p
-                      className={`rounded-md border px-2.5 py-1 text-xs ${addressCheckBannerClass(
+                      className={`max-w-full break-words rounded-md border px-2.5 py-1 text-xs line-clamp-2 ${addressCheckBannerClass(
                         order.addressCheckStatus,
                       )}`}
+                      title={
+                        order.addressCheckMessage
+                          ? `Address ${order.addressCheckStatus}: ${order.addressCheckMessage}`
+                          : undefined
+                      }
                     >
                       {addressCheckLabel(order)}
                     </p>

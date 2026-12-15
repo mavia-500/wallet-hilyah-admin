@@ -29,6 +29,23 @@ export function geminiAddressSetupError() {
   return "";
 }
 
+/** Keep skipped/error messages short for order list UI. */
+function compactSkippedMessage(raw: string) {
+  const message = String(raw || "").trim();
+  if (!message) return "Address check skipped.";
+  const lower = message.toLowerCase();
+  if (
+    lower.includes("quota") ||
+    lower.includes("rate-limit") ||
+    lower.includes("rate limit") ||
+    lower.includes("exceeded your current")
+  ) {
+    return "Gemini quota exceeded — retry later.";
+  }
+  if (message.length <= 120) return message;
+  return `${message.slice(0, 117).trimEnd()}…`;
+}
+
 export function addressCheckFingerprint(input: AddressCheckInput) {
   return [
     input.fullName || "",
@@ -185,7 +202,7 @@ Return ONLY JSON:
       return emptyResult(
         {
           status: "skipped",
-          message: err,
+          message: compactSkippedMessage(err),
           reasons: [],
           suggestion: "",
         },
@@ -259,10 +276,11 @@ Return ONLY JSON:
     return emptyResult(
       {
         status: "skipped",
-        message:
+        message: compactSkippedMessage(
           error instanceof Error
             ? error.message
             : "Could not reach Gemini for address check.",
+        ),
         reasons: [],
         suggestion: "",
       },
