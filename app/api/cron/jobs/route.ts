@@ -15,9 +15,12 @@ async function readJson(res: Response) {
 
 /**
  * Scheduled jobs for admin (no browser needed):
- * - Gemini address checks for new/unchecked orders
+ * - Gemini address checks for new/unchecked orders (max 2 — keep under bot 55s timeout)
  * - WhatsApp confirmation send-next (one)
  * - WhatsApp tracking send-next (one)
+ *
+ * Work is split by tick so each cron hit stays light:
+ * even ticks → address + confirmation | odd ticks → tracking only
  */
 export async function GET(req: Request) {
   if (!cronAuthorized(req)) {
@@ -27,30 +30,38 @@ export async function GET(req: Request) {
   try {
     await dbConnect();
 
-    let addressChecked: string[] = [];
-    try {
-      addressChecked = await checkUncheckedOrders(5);
-    } catch (error) {
-      console.error("Cron address checks failed:", error);
-    }
+    // Alternate heavy vs light work across 5-minute bot ticks.
+    const tick = Math.floor(Date.now() / (5 * 60_000));
+    const doAddressAndConfirm = tick % 2 === 0;
 
+    let addressChecked: string[] = [];
     let confirmation: unknown = null;
     let tracking: unknown = null;
-    try {
-      confirmation = await readJson(await sendWhatsAppNext());
-    } catch (error) {
-      console.error("Cron WhatsApp confirmation failed:", error);
-      confirmation = { ok: false, reason: "exception" };
-    }
-    try {
-      tracking = await readJson(await sendTrackingNext());
-    } catch (error) {
-      console.error("Cron WhatsApp tracking failed:", error);
-      tracking = { ok: false, reason: "exception" };
+
+    if (doAddressAndConfirm) {
+      try {
+        addressChecked = await checkUncheckedOrders(2);
+      } catch (error) {
+        console.error("Cron address checks failed:", error);
+      }
+      try {
+        confirmation = await readJson(await sendWhatsAppNext());
+      } catch (error) {
+        console.error("Cron WhatsApp confirmation failed:", error);
+        confirmation = { ok: false, reason: "exception" };
+      }
+    } else {
+      try {
+        tracking = await readJson(await sendTrackingNext());
+      } catch (error) {
+        console.error("Cron WhatsApp tracking failed:", error);
+        tracking = { ok: false, reason: "exception" };
+      }
     }
 
     return NextResponse.json({
       ok: true,
+      mode: doAddressAndConfirm ? "address_confirm" : "tracking",
       addressCheckedCount: addressChecked.length,
       addressChecked,
       confirmation,
