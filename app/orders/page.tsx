@@ -13,6 +13,7 @@ type SortOption = "newest" | "oldest" | "price-high" | "price-low";
 type ConfirmationStatus = "pending" | "confirmed" | "cancelled";
 type ConfirmationFilter = "all" | ConfirmationStatus;
 type VendorFilter = "all" | "sent" | "not_sent";
+type PackedFilter = "all" | "packed" | "not_packed";
 type CourierTab = "all" | "not_sent" | "sent";
 type CourierTypeFilter = "all" | "run" | "tcs";
 type TrackingFilter = "all" | "sent" | "pending";
@@ -46,6 +47,17 @@ const VENDOR_FILTERS: { value: VendorFilter; label: string }[] = [
 const VENDOR_OPTIONS: { value: "sent" | "not_sent"; label: string }[] = [
   { value: "not_sent", label: "Not sent to vendor" },
   { value: "sent", label: "Sent to vendor" },
+];
+
+const PACKED_FILTERS: { value: PackedFilter; label: string }[] = [
+  { value: "all", label: "All pack statuses" },
+  { value: "packed", label: "Packed" },
+  { value: "not_packed", label: "Not packed" },
+];
+
+const PACKED_OPTIONS: { value: "packed" | "not_packed"; label: string }[] = [
+  { value: "not_packed", label: "Not packed" },
+  { value: "packed", label: "Packed" },
 ];
 
 const COURIER_TYPE_FILTERS: { value: CourierTypeFilter; label: string }[] = [
@@ -102,6 +114,8 @@ interface Order {
   confirmationUpdatedAt?: string | null;
   sentToVendor?: boolean;
   sentToVendorAt?: string | null;
+  packed?: boolean;
+  packedAt?: string | null;
   tcsConsignmentNo?: string;
   tcsBookedAt?: string | null;
   runCourierConsignmentNo?: string;
@@ -413,6 +427,13 @@ function matchesVendorFilter(order: Order, vendorFilter: VendorFilter) {
   return !sent;
 }
 
+function matchesPackedFilter(order: Order, packedFilter: PackedFilter) {
+  if (packedFilter === "all") return true;
+  const packed = Boolean(order.packed);
+  if (packedFilter === "packed") return packed;
+  return !packed;
+}
+
 function filterNotSentOrders(
   orders: Order[],
   confirmationFilter: ConfirmationFilter,
@@ -448,6 +469,7 @@ function filterSentOrders(
   courierTypeFilter: CourierTypeFilter,
   trackingFilter: TrackingFilter,
   vendorFilter: VendorFilter,
+  packedFilter: PackedFilter,
   dateFrom: string,
   dateTo: string,
   search: string,
@@ -472,6 +494,7 @@ function filterSentOrders(
     }
 
     if (!matchesVendorFilter(order, vendorFilter)) return false;
+    if (!matchesPackedFilter(order, packedFilter)) return false;
     if (!matchesSearch(order, search)) return false;
 
     if (!hasDateFilter) return true;
@@ -486,6 +509,7 @@ function filterAllOrders(
   courierTypeFilter: CourierTypeFilter,
   trackingFilter: TrackingFilter,
   vendorFilter: VendorFilter,
+  packedFilter: PackedFilter,
   dateFrom: string,
   dateTo: string,
   search: string,
@@ -494,7 +518,9 @@ function filterAllOrders(
   const toMs = dayEndMs(dateTo);
   const hasDateFilter = fromMs != null || toMs != null;
   const courierFiltersOn =
-    courierTypeFilter !== "all" || trackingFilter !== "all";
+    courierTypeFilter !== "all" ||
+    trackingFilter !== "all" ||
+    packedFilter !== "all";
 
   return orders.filter((order) => {
     const sent = isSentToCourier(order);
@@ -519,6 +545,7 @@ function filterAllOrders(
       if (trackingFilter === "pending" && order.trackingWhatsAppSent) {
         return false;
       }
+      if (!matchesPackedFilter(order, packedFilter)) return false;
     }
 
     if (!matchesVendorFilter(order, vendorFilter)) return false;
@@ -555,6 +582,7 @@ export default function OrdersPage() {
   const [confirmationFilter, setConfirmationFilter] =
     useState<ConfirmationFilter>("all");
   const [vendorFilter, setVendorFilter] = useState<VendorFilter>("all");
+  const [packedFilter, setPackedFilter] = useState<PackedFilter>("all");
   const [courierTypeFilter, setCourierTypeFilter] =
     useState<CourierTypeFilter>("all");
   const [trackingFilter, setTrackingFilter] = useState<TrackingFilter>("all");
@@ -575,6 +603,7 @@ export default function OrdersPage() {
   const [invoiceNotice, setInvoiceNotice] = useState("");
   const [invoiceError, setInvoiceError] = useState("");
   const [vendorBusyId, setVendorBusyId] = useState("");
+  const [packedBusyId, setPackedBusyId] = useState("");
   const [confirmBusyId, setConfirmBusyId] = useState("");
   const sendingRef = useRef(false);
   const cancelledRef = useRef(false);
@@ -595,6 +624,31 @@ export default function OrdersPage() {
         ? notSentOrders
         : orders;
 
+  const confirmationCounts = useMemo(() => {
+    // Confirmation filter only applies to not-yet-courier orders.
+    const base = filterNotSentOrders(
+      notSentOrders,
+      "all",
+      vendorFilter,
+      dateFrom,
+      dateTo,
+      search,
+    );
+    const counts = {
+      all: base.length,
+      pending: 0,
+      confirmed: 0,
+      cancelled: 0,
+    };
+    for (const order of base) {
+      const status = order.confirmationStatus || "pending";
+      if (status === "confirmed") counts.confirmed += 1;
+      else if (status === "cancelled") counts.cancelled += 1;
+      else counts.pending += 1;
+    }
+    return counts;
+  }, [notSentOrders, vendorFilter, dateFrom, dateTo, search]);
+
   const filteredOrders = useMemo(() => {
     if (courierTab === "sent") {
       return filterSentOrders(
@@ -602,6 +656,7 @@ export default function OrdersPage() {
         courierTypeFilter,
         trackingFilter,
         vendorFilter,
+        packedFilter,
         dateFrom,
         dateTo,
         search,
@@ -614,6 +669,7 @@ export default function OrdersPage() {
         courierTypeFilter,
         trackingFilter,
         vendorFilter,
+        packedFilter,
         dateFrom,
         dateTo,
         search,
@@ -634,6 +690,7 @@ export default function OrdersPage() {
     sentOrders,
     confirmationFilter,
     vendorFilter,
+    packedFilter,
     courierTypeFilter,
     trackingFilter,
     dateFrom,
@@ -685,14 +742,18 @@ export default function OrdersPage() {
     (courierTab === "not_sent"
       ? confirmationFilter !== "all"
       : courierTab === "sent"
-        ? courierTypeFilter !== "all" || trackingFilter !== "all"
+        ? courierTypeFilter !== "all" ||
+          trackingFilter !== "all" ||
+          packedFilter !== "all"
         : confirmationFilter !== "all" ||
           courierTypeFilter !== "all" ||
-          trackingFilter !== "all");
+          trackingFilter !== "all" ||
+          packedFilter !== "all");
 
   const clearFilters = () => {
     setConfirmationFilter("all");
     setVendorFilter("all");
+    setPackedFilter("all");
     setCourierTypeFilter("all");
     setTrackingFilter("all");
     setDateFrom("");
@@ -1035,7 +1096,7 @@ export default function OrdersPage() {
   ) => {
     const sentToVendor = next === "sent";
     if (Boolean(order.sentToVendor) === sentToVendor) return;
-    if (vendorBusyId || confirmBusyId) return;
+    if (vendorBusyId || confirmBusyId || packedBusyId) return;
 
     setVendorBusyId(order.orderId);
     setError("");
@@ -1074,12 +1135,58 @@ export default function OrdersPage() {
     }
   };
 
+  const updatePackedStatus = async (
+    order: Order,
+    next: "packed" | "not_packed",
+  ) => {
+    if (!isSentToCourier(order)) return;
+    const packed = next === "packed";
+    if (Boolean(order.packed) === packed) return;
+    if (packedBusyId || vendorBusyId || confirmBusyId) return;
+
+    setPackedBusyId(order.orderId);
+    setError("");
+    try {
+      const res = await fetch(
+        `/api/orders/${encodeURIComponent(order.orderId)}/packed`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ packed }),
+        },
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.message || "Failed to update packed status");
+        return;
+      }
+      if (data.order) {
+        setOrders((current) =>
+          current.map((item) =>
+            item.orderId === order.orderId
+              ? {
+                  ...item,
+                  packed: Boolean(data.order.packed),
+                  packedAt: data.order.packedAt || null,
+                }
+              : item,
+          ),
+        );
+      }
+    } catch (err) {
+      console.error(err);
+      setError("Could not reach the server");
+    } finally {
+      setPackedBusyId("");
+    }
+  };
+
   const updateConfirmationStatus = async (
     order: Order,
     status: ConfirmationStatus,
   ) => {
     if ((order.confirmationStatus || "pending") === status) return;
-    if (confirmBusyId || vendorBusyId) return;
+    if (confirmBusyId || vendorBusyId || packedBusyId) return;
 
     setConfirmBusyId(order.orderId);
     setError("");
@@ -1282,7 +1389,7 @@ export default function OrdersPage() {
               >
                 {CONFIRMATION_FILTERS.map((option) => (
                   <option key={option.value} value={option.value}>
-                    {option.label}
+                    {option.label} ({confirmationCounts[option.value]})
                   </option>
                 ))}
               </select>
@@ -1302,6 +1409,22 @@ export default function OrdersPage() {
                   className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-sm text-[var(--ink)]"
                 >
                   {COURIER_TYPE_FILTERS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-sm text-[var(--muted)]">
+                <span>Packed</span>
+                <select
+                  value={packedFilter}
+                  onChange={(event) =>
+                    setPackedFilter(event.target.value as PackedFilter)
+                  }
+                  className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-sm text-[var(--ink)]"
+                >
+                  {PACKED_FILTERS.map((option) => (
                     <option key={option.value} value={option.value}>
                       {option.label}
                     </option>
@@ -1643,6 +1766,17 @@ export default function OrdersPage() {
                         Run Courier CN {order.runCourierConsignmentNo}
                       </p>
                     ) : null}
+                    {isSentToCourier(order) ? (
+                      <p
+                        className={`text-xs font-medium ${
+                          order.packed
+                            ? "text-[var(--success)]"
+                            : "text-[var(--warn)]"
+                        }`}
+                      >
+                        {order.packed ? "Packed" : "Not packed"}
+                      </p>
+                    ) : null}
                   </div>
                   <div className="text-right">
                     <p className="font-semibold">{formatMoney(order.total)}</p>
@@ -1671,6 +1805,7 @@ export default function OrdersPage() {
                       disabled={
                         confirmBusyId === order.orderId ||
                         vendorBusyId === order.orderId ||
+                        packedBusyId === order.orderId ||
                         bulkBusy ||
                         imageBusy ||
                         invoiceBusy
@@ -1699,6 +1834,7 @@ export default function OrdersPage() {
                       disabled={
                         vendorBusyId === order.orderId ||
                         confirmBusyId === order.orderId ||
+                        packedBusyId === order.orderId ||
                         bulkBusy ||
                         imageBusy ||
                         invoiceBusy
@@ -1722,6 +1858,39 @@ export default function OrdersPage() {
                       ))}
                     </select>
                   </label>
+                  {isSentToCourier(order) ? (
+                    <label className="flex min-w-[10rem] items-center gap-2 text-sm text-[var(--muted)]">
+                      <span className="whitespace-nowrap">Packed</span>
+                      <select
+                        value={order.packed ? "packed" : "not_packed"}
+                        disabled={
+                          packedBusyId === order.orderId ||
+                          vendorBusyId === order.orderId ||
+                          confirmBusyId === order.orderId ||
+                          bulkBusy ||
+                          imageBusy ||
+                          invoiceBusy
+                        }
+                        onChange={(event) =>
+                          updatePackedStatus(
+                            order,
+                            event.target.value as "packed" | "not_packed",
+                          )
+                        }
+                        className={`rounded-md border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1 text-sm font-medium disabled:opacity-60 ${
+                          order.packed
+                            ? "text-[var(--success)]"
+                            : "text-[var(--warn)]"
+                        }`}
+                      >
+                        {PACKED_OPTIONS.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : null}
                 </div>
                 <div className="flex flex-wrap justify-end gap-2">
                   {order.runCourierInvoiceLink ? (

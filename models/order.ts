@@ -43,6 +43,9 @@ export interface OrderDocument extends Document {
   /** Manual flag: order details sent to product vendor/supplier. */
   sentToVendor?: boolean;
   sentToVendorAt?: Date | null;
+  /** Manual flag: parcel packed (only meaningful once sent to courier). */
+  packed?: boolean;
+  packedAt?: Date | null;
   tcsConsignmentNo?: string;
   tcsBookedAt?: Date | null;
   tcsStatus?: string;
@@ -103,6 +106,8 @@ const orderSchema = new Schema(
     confirmationUpdatedAt: { type: Date, default: null },
     sentToVendor: { type: Boolean, default: false },
     sentToVendorAt: { type: Date, default: null },
+    packed: { type: Boolean, default: false },
+    packedAt: { type: Date, default: null },
     tcsConsignmentNo: { type: String, default: "" },
     tcsBookedAt: { type: Date, default: null },
     tcsStatus: { type: String, default: "" },
@@ -143,6 +148,8 @@ const extraPaths = {
   confirmationUpdatedAt: { type: Date, default: null },
   sentToVendor: { type: Boolean, default: false },
   sentToVendorAt: { type: Date, default: null },
+  packed: { type: Boolean, default: false },
+  packedAt: { type: Date, default: null },
   tcsConsignmentNo: { type: String, default: "" },
   tcsBookedAt: { type: Date, default: null },
   tcsStatus: { type: String, default: "" },

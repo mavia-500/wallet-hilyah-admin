@@ -55,6 +55,8 @@ interface Order {
   confirmationUpdatedAt?: string | null;
   sentToVendor?: boolean;
   sentToVendorAt?: string | null;
+  packed?: boolean;
+  packedAt?: string | null;
   tcsConsignmentNo?: string;
   tcsBookedAt?: string | null;
   tcsStatus?: string;
@@ -85,6 +87,7 @@ interface RunCourierVendor {
 
 type ConfirmationStatus = "pending" | "confirmed" | "cancelled";
 type VendorStatus = "sent" | "not_sent";
+type PackedStatus = "packed" | "not_packed";
 
 const CONFIRMATION_OPTIONS: {
   value: ConfirmationStatus;
@@ -98,6 +101,11 @@ const CONFIRMATION_OPTIONS: {
 const VENDOR_OPTIONS: { value: VendorStatus; label: string }[] = [
   { value: "not_sent", label: "Not sent to vendor" },
   { value: "sent", label: "Sent to vendor" },
+];
+
+const PACKED_OPTIONS: { value: PackedStatus; label: string }[] = [
+  { value: "not_packed", label: "Not packed" },
+  { value: "packed", label: "Packed" },
 ];
 
 function confirmationClass(status?: string) {
@@ -212,6 +220,7 @@ export default function OrderDetailPage() {
   const [waError, setWaError] = useState("");
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [vendorBusy, setVendorBusy] = useState(false);
+  const [packedBusy, setPackedBusy] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<OrderDraft | null>(null);
   const [saving, setSaving] = useState(false);
@@ -492,7 +501,7 @@ export default function OrderDetailPage() {
   };
 
   const updateVendorStatus = async (status: VendorStatus) => {
-    if (!order || vendorBusy) return;
+    if (!order || vendorBusy || packedBusy) return;
     const sentToVendor = status === "sent";
     if (Boolean(order.sentToVendor) === sentToVendor) return;
 
@@ -525,6 +534,45 @@ export default function OrderDetailPage() {
       setActionError("Could not reach the server");
     } finally {
       setVendorBusy(false);
+    }
+  };
+
+  const updatePackedStatus = async (status: PackedStatus) => {
+    if (!order || packedBusy || vendorBusy) return;
+    const hasCourier = Boolean(
+      order.runCourierConsignmentNo || order.tcsConsignmentNo,
+    );
+    if (!hasCourier) return;
+    const packed = status === "packed";
+    if (Boolean(order.packed) === packed) return;
+
+    setPackedBusy(true);
+    setActionError("");
+    setNotice("");
+    try {
+      const res = await fetch(
+        `/api/orders/${encodeURIComponent(order.orderId)}/packed`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ packed }),
+        },
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        setActionError(data.message || "Failed to update packed status");
+        return;
+      }
+      if (data.order) setOrder(data.order);
+      setNotice(
+        data.message ||
+          (packed ? "Marked as packed." : "Marked as not packed."),
+      );
+    } catch (err) {
+      console.error(err);
+      setActionError("Could not reach the server");
+    } finally {
+      setPackedBusy(false);
     }
   };
 
@@ -862,7 +910,7 @@ export default function OrderDetailPage() {
                 </span>
                 <select
                   value={order.confirmationStatus || "pending"}
-                  disabled={confirmBusy || editing}
+                  disabled={confirmBusy || vendorBusy || packedBusy || editing}
                   onChange={(event) =>
                     updateConfirmationStatus(
                       event.target.value as ConfirmationStatus,
@@ -883,7 +931,7 @@ export default function OrderDetailPage() {
                 </span>
                 <select
                   value={order.sentToVendor ? "sent" : "not_sent"}
-                  disabled={vendorBusy || editing}
+                  disabled={vendorBusy || packedBusy || editing}
                   onChange={(event) =>
                     updateVendorStatus(event.target.value as VendorStatus)
                   }
@@ -900,14 +948,41 @@ export default function OrderDetailPage() {
                   ))}
                 </select>
               </label>
+              {order.runCourierConsignmentNo || order.tcsConsignmentNo ? (
+                <label className="min-w-[12rem] flex-1 text-sm">
+                  <span className="mb-1 block font-medium text-[var(--ink-soft)]">
+                    Packed
+                  </span>
+                  <select
+                    value={order.packed ? "packed" : "not_packed"}
+                    disabled={packedBusy || vendorBusy || editing}
+                    onChange={(event) =>
+                      updatePackedStatus(event.target.value as PackedStatus)
+                    }
+                    className={`w-full rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-2 text-sm font-medium disabled:opacity-60 ${
+                      order.packed
+                        ? "text-[var(--success)]"
+                        : "text-[var(--warn)]"
+                    }`}
+                  >
+                    {PACKED_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
               <p className="pb-2 text-xs text-[var(--muted)]">
-                {confirmBusy || vendorBusy
+                {confirmBusy || vendorBusy || packedBusy
                   ? "Saving…"
-                  : order.sentToVendorAt
-                    ? `Vendor updated ${formatDate(order.sentToVendorAt)}`
-                    : order.confirmationUpdatedAt
-                      ? `Confirmation updated ${formatDate(order.confirmationUpdatedAt)}`
-                      : "Set after customer replies on WhatsApp"}
+                  : order.packedAt
+                    ? `Packed updated ${formatDate(order.packedAt)}`
+                    : order.sentToVendorAt
+                      ? `Vendor updated ${formatDate(order.sentToVendorAt)}`
+                      : order.confirmationUpdatedAt
+                        ? `Confirmation updated ${formatDate(order.confirmationUpdatedAt)}`
+                        : "Set after customer replies on WhatsApp"}
               </p>
             </div>
             {order.whatsappReply ? (

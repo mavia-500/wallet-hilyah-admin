@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import dbConnect from "@/config/db";
 import Expense from "@/models/expense";
+import Income from "@/models/income";
 import Orders from "@/models/order";
 
 export const runtime = "nodejs";
@@ -31,7 +32,7 @@ export async function GET(req: Request) {
 
     await dbConnect();
 
-    const [orderAgg, expenseAgg] = await Promise.all([
+    const [orderAgg, expenseAgg, incomeAgg] = await Promise.all([
       Orders.aggregate([
         {
           $match: {
@@ -52,6 +53,20 @@ export async function GET(req: Request) {
         {
           $match: {
             spentAt: { $gte: range.start, $lt: range.end },
+          },
+        },
+        {
+          $group: {
+            _id: "$category",
+            count: { $sum: 1 },
+            total: { $sum: "$amount" },
+          },
+        },
+      ]),
+      Income.aggregate([
+        {
+          $match: {
+            receivedAt: { $gte: range.start, $lt: range.end },
           },
         },
         {
@@ -90,7 +105,7 @@ export async function GET(req: Request) {
     const orderRevenue = confirmedRevenue + pendingRevenue;
     const orderCount = confirmedCount + pendingCount;
 
-    const byCategory = expenseAgg
+    const expensesByCategory = expenseAgg
       .map((row) => ({
         category: String(row._id || "other"),
         count: Number(row.count || 0),
@@ -98,8 +113,33 @@ export async function GET(req: Request) {
       }))
       .sort((a, b) => b.total - a.total);
 
-    const expensesTotal = byCategory.reduce((sum, row) => sum + row.total, 0);
-    const expenseCount = byCategory.reduce((sum, row) => sum + row.count, 0);
+    const expensesTotal = expensesByCategory.reduce(
+      (sum, row) => sum + row.total,
+      0,
+    );
+    const expenseCount = expensesByCategory.reduce(
+      (sum, row) => sum + row.count,
+      0,
+    );
+
+    const incomeByCategory = incomeAgg
+      .map((row) => ({
+        category: String(row._id || "other"),
+        count: Number(row.count || 0),
+        total: Number(row.total || 0),
+      }))
+      .sort((a, b) => b.total - a.total);
+
+    const otherIncomeTotal = incomeByCategory.reduce(
+      (sum, row) => sum + row.total,
+      0,
+    );
+    const incomeCount = incomeByCategory.reduce(
+      (sum, row) => sum + row.count,
+      0,
+    );
+
+    const totalIncome = orderRevenue + otherIncomeTotal;
 
     return NextResponse.json({
       month,
@@ -113,12 +153,18 @@ export async function GET(req: Request) {
         pendingCount,
         cancelledCount,
       },
+      income: {
+        total: otherIncomeTotal,
+        count: incomeCount,
+        byCategory: incomeByCategory,
+      },
       expenses: {
         total: expensesTotal,
         count: expenseCount,
-        byCategory,
+        byCategory: expensesByCategory,
       },
-      net: orderRevenue - expensesTotal,
+      totalIncome,
+      net: totalIncome - expensesTotal,
     });
   } catch (error) {
     console.error("Failed to load budget summary:", error);
