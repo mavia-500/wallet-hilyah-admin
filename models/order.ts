@@ -46,6 +46,11 @@ export interface OrderDocument extends Document {
   /** Manual flag: parcel packed (only meaningful once sent to courier). */
   packed?: boolean;
   packedAt?: Date | null;
+  /** Manually marked as sent to courier (outside Run/TCS booking). */
+  manualCourierSent?: boolean;
+  manualCourierAt?: Date | null;
+  manualCourierCn?: string;
+  manualCourierNote?: string;
   tcsConsignmentNo?: string;
   tcsBookedAt?: Date | null;
   tcsStatus?: string;
@@ -108,6 +113,10 @@ const orderSchema = new Schema(
     sentToVendorAt: { type: Date, default: null },
     packed: { type: Boolean, default: false },
     packedAt: { type: Date, default: null },
+    manualCourierSent: { type: Boolean, default: false },
+    manualCourierAt: { type: Date, default: null },
+    manualCourierCn: { type: String, default: "" },
+    manualCourierNote: { type: String, default: "" },
     tcsConsignmentNo: { type: String, default: "" },
     tcsBookedAt: { type: Date, default: null },
     tcsStatus: { type: String, default: "" },
@@ -150,6 +159,10 @@ const extraPaths = {
   sentToVendorAt: { type: Date, default: null },
   packed: { type: Boolean, default: false },
   packedAt: { type: Date, default: null },
+  manualCourierSent: { type: Boolean, default: false },
+  manualCourierAt: { type: Date, default: null },
+  manualCourierCn: { type: String, default: "" },
+  manualCourierNote: { type: String, default: "" },
   tcsConsignmentNo: { type: String, default: "" },
   tcsBookedAt: { type: Date, default: null },
   tcsStatus: { type: String, default: "" },

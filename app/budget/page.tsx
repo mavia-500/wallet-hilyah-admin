@@ -709,7 +709,7 @@ export default function BudgetPage() {
                     <button
                       type="button"
                       onClick={() => handleDeleteExpense(expense._id)}
-                      disabled={deletingId === expense._id}
+                       disabled={deletingId === expense._id}
                       className="rounded-lg border border-[var(--line)] px-2 py-1 text-xs text-[var(--danger)] hover:bg-[var(--danger-soft)] disabled:opacity-60"
                     >
                       {deletingId === expense._id ? "…" : "Delete"}

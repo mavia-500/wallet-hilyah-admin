@@ -12,10 +12,12 @@ type RouteContext = {
 function isSentToCourier(order: {
   runCourierConsignmentNo?: string | null;
   tcsConsignmentNo?: string | null;
+  manualCourierSent?: boolean | null;
 }) {
   return Boolean(
     String(order.runCourierConsignmentNo || "").trim() ||
-      String(order.tcsConsignmentNo || "").trim(),
+      String(order.tcsConsignmentNo || "").trim() ||
+      order.manualCourierSent === true,
   );
 }
 
@@ -42,7 +44,9 @@ export async function PATCH(req: Request, context: RouteContext) {
     await dbConnect();
 
     const existing = await Orders.findOne({ orderId })
-      .select("orderId runCourierConsignmentNo tcsConsignmentNo packed")
+      .select(
+        "orderId runCourierConsignmentNo tcsConsignmentNo manualCourierSent packed",
+      )
       .lean();
 
     if (!existing) {

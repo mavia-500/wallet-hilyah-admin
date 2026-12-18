@@ -15,7 +15,7 @@ type ConfirmationFilter = "all" | ConfirmationStatus;
 type VendorFilter = "all" | "sent" | "not_sent";
 type PackedFilter = "all" | "packed" | "not_packed";
 type CourierTab = "all" | "not_sent" | "sent";
-type CourierTypeFilter = "all" | "run" | "tcs";
+type CourierTypeFilter = "all" | "run" | "tcs" | "manual";
 type TrackingFilter = "all" | "sent" | "pending";
 
 const SORT_OPTIONS: { value: SortOption; label: string }[] = [
@@ -64,6 +64,7 @@ const COURIER_TYPE_FILTERS: { value: CourierTypeFilter; label: string }[] = [
   { value: "all", label: "All couriers" },
   { value: "run", label: "Run Courier" },
   { value: "tcs", label: "TCS" },
+  { value: "manual", label: "Manual" },
 ];
 
 const TRACKING_FILTERS: { value: TrackingFilter; label: string }[] = [
@@ -116,6 +117,10 @@ interface Order {
   sentToVendorAt?: string | null;
   packed?: boolean;
   packedAt?: string | null;
+  manualCourierSent?: boolean;
+  manualCourierAt?: string | null;
+  manualCourierCn?: string;
+  manualCourierNote?: string;
   tcsConsignmentNo?: string;
   tcsBookedAt?: string | null;
   runCourierConsignmentNo?: string;
@@ -320,13 +325,26 @@ function orderTime(order: Order) {
 }
 
 function isSentToCourier(order: Order) {
-  return Boolean(order.runCourierConsignmentNo || order.tcsConsignmentNo);
+  return Boolean(
+    order.runCourierConsignmentNo ||
+      order.tcsConsignmentNo ||
+      order.manualCourierSent,
+  );
+}
+
+function isManualCourierOnly(order: Order) {
+  return Boolean(
+    order.manualCourierSent &&
+      !order.runCourierConsignmentNo &&
+      !order.tcsConsignmentNo,
+  );
 }
 
 function courierBookedTime(order: Order) {
   return (
     timestamp(order.runCourierBookedAt) ||
     timestamp(order.tcsBookedAt) ||
+    timestamp(order.manualCourierAt) ||
     orderTime(order)
   );
 }
@@ -388,6 +406,8 @@ function orderSearchText(order: Order) {
     order.tcsConsignmentNo,
     order.runCourierConsignmentNo,
     order.runCourierInvoiceLink,
+    order.manualCourierCn,
+    order.manualCourierNote,
     order.confirmationStatus,
     ...itemBits,
   ]
@@ -407,11 +427,13 @@ function matchesSearch(order: Order, query: string) {
     const orderDigits = digitsOnly(order.orderId);
     const tcsDigits = digitsOnly(order.tcsConsignmentNo);
     const runDigits = digitsOnly(order.runCourierConsignmentNo);
+    const manualDigits = digitsOnly(order.manualCourierCn);
     if (
       phoneDigits.includes(queryDigits) ||
       orderDigits.includes(queryDigits) ||
       tcsDigits.includes(queryDigits) ||
-      runDigits.includes(queryDigits)
+      runDigits.includes(queryDigits) ||
+      manualDigits.includes(queryDigits)
     ) {
       return true;
     }
@@ -485,6 +507,9 @@ function filterSentOrders(
     if (courierTypeFilter === "tcs" && !order.tcsConsignmentNo) {
       return false;
     }
+    if (courierTypeFilter === "manual" && !isManualCourierOnly(order)) {
+      return false;
+    }
 
     if (trackingFilter === "sent" && !order.trackingWhatsAppSent) {
       return false;
@@ -537,6 +562,9 @@ function filterAllOrders(
         return false;
       }
       if (courierTypeFilter === "tcs" && !order.tcsConsignmentNo) {
+        return false;
+      }
+      if (courierTypeFilter === "manual" && !isManualCourierOnly(order)) {
         return false;
       }
       if (trackingFilter === "sent" && !order.trackingWhatsAppSent) {
@@ -604,6 +632,7 @@ export default function OrdersPage() {
   const [invoiceError, setInvoiceError] = useState("");
   const [vendorBusyId, setVendorBusyId] = useState("");
   const [packedBusyId, setPackedBusyId] = useState("");
+  const [manualCourierBusyId, setManualCourierBusyId] = useState("");
   const [confirmBusyId, setConfirmBusyId] = useState("");
   const sendingRef = useRef(false);
   const cancelledRef = useRef(false);
@@ -725,7 +754,10 @@ export default function OrdersPage() {
   const bookableOrders = useMemo(
     () =>
       sortedOrders.filter(
-        (order) => !order.runCourierConsignmentNo && !order.tcsConsignmentNo,
+        (order) =>
+          !order.runCourierConsignmentNo &&
+          !order.tcsConsignmentNo &&
+          !order.manualCourierSent,
       ),
     [sortedOrders],
   );
@@ -1062,11 +1094,25 @@ export default function OrdersPage() {
     }
   };
 
+  const selectedCourierInvoiceCount = useMemo(
+    () =>
+      selectedOrders.filter((order) =>
+        Boolean(String(order.runCourierInvoiceLink || "").trim()),
+      ).length,
+    [selectedOrders],
+  );
+
   const downloadInvoices = async () => {
     if (invoiceBusy || imageBusy) return;
     const orderIds = selectedOrders.map((order) => order.orderId);
     if (!orderIds.length) {
-      setInvoiceError("Select at least one order to download invoices.");
+      setInvoiceError("Select at least one order to download courier invoices.");
+      return;
+    }
+    if (selectedCourierInvoiceCount < 1) {
+      setInvoiceError(
+        "None of the selected orders have a Run Courier invoice. Book them on Run Courier first.",
+      );
       return;
     }
 
@@ -1079,12 +1125,16 @@ export default function OrdersPage() {
         setInvoiceError(result.message);
         return;
       }
+      const skippedNote =
+        result.skipped > 0
+          ? ` Skipped ${result.skipped} without a courier invoice link.`
+          : "";
       setInvoiceNotice(
-        `Downloaded ${result.count} invoice PDF${result.count === 1 ? "" : "s"} from ${orderIds.length} selected order${orderIds.length === 1 ? "" : "s"}.`,
+        `Downloaded ${result.count} courier invoice${result.count === 1 ? "" : "s"} from ${orderIds.length} selected order${orderIds.length === 1 ? "" : "s"}.${skippedNote}`,
       );
     } catch (err) {
       console.error(err);
-      setInvoiceError("Could not download invoice PDFs");
+      setInvoiceError("Could not download courier invoices");
     } finally {
       setInvoiceBusy(false);
     }
@@ -1135,6 +1185,88 @@ export default function OrdersPage() {
     }
   };
 
+  const updateManualCourierStatus = async (
+    order: Order,
+    next: "sent" | "not_sent",
+  ) => {
+    if (order.runCourierConsignmentNo || order.tcsConsignmentNo) return;
+    const manualCourierSent = next === "sent";
+    if (Boolean(order.manualCourierSent) === manualCourierSent) return;
+    if (
+      manualCourierBusyId ||
+      vendorBusyId ||
+      confirmBusyId ||
+      packedBusyId
+    ) {
+      return;
+    }
+
+    let manualCourierCn = order.manualCourierCn || "";
+    let manualCourierNote = order.manualCourierNote || "";
+    if (manualCourierSent) {
+      const cn = window.prompt(
+        "Optional tracking / CN number (leave blank if none):",
+        manualCourierCn,
+      );
+      if (cn === null) return;
+      manualCourierCn = cn.trim();
+      const note = window.prompt(
+        "Optional note (e.g. courier name):",
+        manualCourierNote,
+      );
+      if (note === null) return;
+      manualCourierNote = note.trim();
+    } else if (
+      !window.confirm(
+        `Remove manual courier mark for ${order.fullName}? The order will move back to Not sent.`,
+      )
+    ) {
+      return;
+    }
+
+    setManualCourierBusyId(order.orderId);
+    setError("");
+    try {
+      const res = await fetch(
+        `/api/orders/${encodeURIComponent(order.orderId)}/manual-courier`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            manualCourierSent,
+            manualCourierCn,
+            manualCourierNote,
+          }),
+        },
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.message || "Failed to update courier status");
+        return;
+      }
+      if (data.order) {
+        setOrders((current) =>
+          current.map((item) =>
+            item.orderId === order.orderId
+              ? {
+                  ...item,
+                  manualCourierSent: Boolean(data.order.manualCourierSent),
+                  manualCourierAt: data.order.manualCourierAt || null,
+                  manualCourierCn: data.order.manualCourierCn || "",
+                  manualCourierNote: data.order.manualCourierNote || "",
+                }
+              : item,
+          ),
+        );
+      }
+    } catch (err) {
+      console.error(err);
+      setError("Could not reach the server");
+    } finally {
+      setManualCourierBusyId("");
+    }
+  };
+
   const updatePackedStatus = async (
     order: Order,
     next: "packed" | "not_packed",
@@ -1142,7 +1274,9 @@ export default function OrdersPage() {
     if (!isSentToCourier(order)) return;
     const packed = next === "packed";
     if (Boolean(order.packed) === packed) return;
-    if (packedBusyId || vendorBusyId || confirmBusyId) return;
+    if (packedBusyId || vendorBusyId || confirmBusyId || manualCourierBusyId) {
+      return;
+    }
 
     setPackedBusyId(order.orderId);
     setError("");
@@ -1630,13 +1764,17 @@ export default function OrdersPage() {
               type="button"
               onClick={downloadInvoices}
               disabled={
-                invoiceBusy || imageBusy || bulkBusy || !selectedIds.length
+                invoiceBusy ||
+                imageBusy ||
+                bulkBusy ||
+                !selectedIds.length ||
+                selectedCourierInvoiceCount < 1
               }
               className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-4 py-1.5 text-sm font-medium hover:bg-[var(--surface-hover)] disabled:cursor-not-allowed disabled:opacity-60"
             >
               {invoiceBusy
-                ? "Preparing invoices…"
-                : `Download invoices PDF (${selectedIds.length})`}
+                ? "Preparing courier invoices…"
+                : `Download courier invoices (${selectedCourierInvoiceCount})`}
             </button>
             {selectedIds.length > 0 ? (
               <div className="ml-auto text-right">
@@ -1766,6 +1904,17 @@ export default function OrdersPage() {
                         Run Courier CN {order.runCourierConsignmentNo}
                       </p>
                     ) : null}
+                    {isManualCourierOnly(order) ? (
+                      <p className="text-xs font-medium text-[var(--success)]">
+                        Manual courier
+                        {order.manualCourierCn
+                          ? ` · CN ${order.manualCourierCn}`
+                          : ""}
+                        {order.manualCourierNote
+                          ? ` · ${order.manualCourierNote}`
+                          : ""}
+                      </p>
+                    ) : null}
                     {isSentToCourier(order) ? (
                       <p
                         className={`text-xs font-medium ${
@@ -1783,9 +1932,17 @@ export default function OrdersPage() {
                     <p className="text-xs text-[var(--muted)]">
                       {formatDate(order.createdAt)}
                     </p>
-                    {order.runCourierBookedAt || order.tcsBookedAt ? (
+                    {order.runCourierBookedAt ||
+                    order.tcsBookedAt ||
+                    order.manualCourierAt ? (
                       <p className="text-xs text-[var(--muted)]">
-                        Courier {formatDate(order.runCourierBookedAt || order.tcsBookedAt || undefined)}
+                        Courier{" "}
+                        {formatDate(
+                          order.runCourierBookedAt ||
+                            order.tcsBookedAt ||
+                            order.manualCourierAt ||
+                            undefined,
+                        )}
                       </p>
                     ) : null}
                     <p className="mt-1 text-xs text-[var(--muted)]">
@@ -1867,6 +2024,7 @@ export default function OrdersPage() {
                           packedBusyId === order.orderId ||
                           vendorBusyId === order.orderId ||
                           confirmBusyId === order.orderId ||
+                          manualCourierBusyId === order.orderId ||
                           bulkBusy ||
                           imageBusy ||
                           invoiceBusy
@@ -1893,6 +2051,42 @@ export default function OrdersPage() {
                   ) : null}
                 </div>
                 <div className="flex flex-wrap justify-end gap-2">
+                  {!isSentToCourier(order) ? (
+                    <button
+                      type="button"
+                      onClick={() => updateManualCourierStatus(order, "sent")}
+                      disabled={
+                        manualCourierBusyId === order.orderId ||
+                        bulkBusy ||
+                        imageBusy ||
+                        invoiceBusy
+                      }
+                      className="rounded-md border border-[var(--accent)] bg-[var(--surface)] px-3 py-1 text-sm text-[var(--accent)] hover:bg-[var(--accent-soft)] disabled:opacity-60"
+                    >
+                      {manualCourierBusyId === order.orderId
+                        ? "Saving…"
+                        : "Mark sent to courier"}
+                    </button>
+                  ) : null}
+                  {isManualCourierOnly(order) ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateManualCourierStatus(order, "not_sent")
+                      }
+                      disabled={
+                        manualCourierBusyId === order.orderId ||
+                        bulkBusy ||
+                        imageBusy ||
+                        invoiceBusy
+                      }
+                      className="rounded-md border border-[var(--line)] bg-[var(--surface)] px-3 py-1 text-sm hover:bg-[var(--surface-hover)] disabled:opacity-60"
+                    >
+                      {manualCourierBusyId === order.orderId
+                        ? "Saving…"
+                        : "Undo manual courier"}
+                    </button>
+                  ) : null}
                   {order.runCourierInvoiceLink ? (
                     <a
                       href={order.runCourierInvoiceLink}

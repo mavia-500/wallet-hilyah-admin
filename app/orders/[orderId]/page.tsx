@@ -57,6 +57,10 @@ interface Order {
   sentToVendorAt?: string | null;
   packed?: boolean;
   packedAt?: string | null;
+  manualCourierSent?: boolean;
+  manualCourierAt?: string | null;
+  manualCourierCn?: string;
+  manualCourierNote?: string;
   tcsConsignmentNo?: string;
   tcsBookedAt?: string | null;
   tcsStatus?: string;
@@ -221,6 +225,7 @@ export default function OrderDetailPage() {
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [vendorBusy, setVendorBusy] = useState(false);
   const [packedBusy, setPackedBusy] = useState(false);
+  const [manualCourierBusy, setManualCourierBusy] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<OrderDraft | null>(null);
   const [saving, setSaving] = useState(false);
@@ -537,10 +542,78 @@ export default function OrderDetailPage() {
     }
   };
 
+  const updateManualCourierStatus = async (next: "sent" | "not_sent") => {
+    if (!order || manualCourierBusy) return;
+    if (order.runCourierConsignmentNo || order.tcsConsignmentNo) return;
+
+    const manualCourierSent = next === "sent";
+    if (Boolean(order.manualCourierSent) === manualCourierSent) return;
+
+    let manualCourierCn = order.manualCourierCn || "";
+    let manualCourierNote = order.manualCourierNote || "";
+    if (manualCourierSent) {
+      const cn = window.prompt(
+        "Optional tracking / CN number (leave blank if none):",
+        manualCourierCn,
+      );
+      if (cn === null) return;
+      manualCourierCn = cn.trim();
+      const note = window.prompt(
+        "Optional note (e.g. courier name):",
+        manualCourierNote,
+      );
+      if (note === null) return;
+      manualCourierNote = note.trim();
+    } else if (
+      !window.confirm(
+        "Remove manual courier mark? This order will move back to Not sent.",
+      )
+    ) {
+      return;
+    }
+
+    setManualCourierBusy(true);
+    setActionError("");
+    setNotice("");
+    try {
+      const res = await fetch(
+        `/api/orders/${encodeURIComponent(order.orderId)}/manual-courier`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            manualCourierSent,
+            manualCourierCn,
+            manualCourierNote,
+          }),
+        },
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        setActionError(data.message || "Failed to update courier status");
+        return;
+      }
+      if (data.order) setOrder(data.order);
+      setNotice(
+        data.message ||
+          (manualCourierSent
+            ? "Marked as manually sent to courier."
+            : "Removed manual courier mark."),
+      );
+    } catch (err) {
+      console.error(err);
+      setActionError("Could not reach the server");
+    } finally {
+      setManualCourierBusy(false);
+    }
+  };
+
   const updatePackedStatus = async (status: PackedStatus) => {
     if (!order || packedBusy || vendorBusy) return;
     const hasCourier = Boolean(
-      order.runCourierConsignmentNo || order.tcsConsignmentNo,
+      order.runCourierConsignmentNo ||
+        order.tcsConsignmentNo ||
+        order.manualCourierSent,
     );
     if (!hasCourier) return;
     const packed = status === "packed";
@@ -897,6 +970,31 @@ export default function OrderDetailPage() {
                   Open Run Courier invoice
                 </a>
               ) : null}
+              {!order.runCourierConsignmentNo && !order.tcsConsignmentNo ? (
+                order.manualCourierSent ? (
+                  <button
+                    type="button"
+                    onClick={() => updateManualCourierStatus("not_sent")}
+                    disabled={manualCourierBusy || editing}
+                    className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-4 py-2 text-sm font-medium hover:bg-[var(--surface-hover)] disabled:opacity-60"
+                  >
+                    {manualCourierBusy
+                      ? "Saving…"
+                      : "Undo manual courier"}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => updateManualCourierStatus("sent")}
+                    disabled={manualCourierBusy || editing}
+                    className="rounded-lg border border-[var(--accent)] bg-[var(--surface)] px-4 py-2 text-sm font-medium text-[var(--accent)] hover:bg-[var(--accent-soft)] disabled:opacity-60"
+                  >
+                    {manualCourierBusy
+                      ? "Saving…"
+                      : "Mark sent to courier"}
+                  </button>
+                )
+              ) : null}
             </div>
           ) : null}
         </div>
@@ -948,7 +1046,9 @@ export default function OrderDetailPage() {
                   ))}
                 </select>
               </label>
-              {order.runCourierConsignmentNo || order.tcsConsignmentNo ? (
+              {order.runCourierConsignmentNo ||
+              order.tcsConsignmentNo ||
+              order.manualCourierSent ? (
                 <label className="min-w-[12rem] flex-1 text-sm">
                   <span className="mb-1 block font-medium text-[var(--ink-soft)]">
                     Packed
@@ -1536,6 +1636,26 @@ export default function OrderDetailPage() {
                       >
                         Open invoice
                       </a>
+                    </dd>
+                  ) : null}
+                </div>
+                <div>
+                  <dt className="text-[var(--muted)]">Manual courier</dt>
+                  <dd className="font-medium">
+                    {order.manualCourierSent
+                      ? `Sent (${formatDate(order.manualCourierAt)})`
+                      : "Not marked"}
+                  </dd>
+                  {order.manualCourierSent ? (
+                    <dd className="mt-1 text-sm text-[var(--muted)]">
+                      {[
+                        order.manualCourierCn
+                          ? `CN ${order.manualCourierCn}`
+                          : "",
+                        order.manualCourierNote || "",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ") || "No CN / note"}
                     </dd>
                   ) : null}
                 </div>
